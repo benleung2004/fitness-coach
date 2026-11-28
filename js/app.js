@@ -456,7 +456,7 @@ function insights() {
     const done = o.history.filter(h => h.sets.length);
     if (ex.unit !== 'kg' || !done.length) return;
     const top = h => Math.max(...h.sets.map(s => s.w || 0));
-    const repsSum = h => sum(h.sets.map(s => s.r || 0));
+    const bestReps = h => Math.max(0, ...h.sets.filter(s => (s.w || 0) === top(h)).map(s => s.r || 0));   // 最重嗰個重量最多做到幾多下（組數唔同都可以比）
     const maxRpe = h => Math.max(0, ...h.sets.map(s => s.rpe || 0));
     const [, hi] = repsFor(o.key);
     const last2 = done.slice(-2), last3 = done.slice(-3), last = done[done.length - 1];
@@ -464,7 +464,7 @@ function insights() {
     if (last2.length === 2 && last2.every(h => maxRpe(h) >= 9)) {
       const w = top(last);
       add({ id: 'hard:' + o.key, level: 'adjust', title: `「${ex.name}」連續 2 次好辛苦（RPE 9+）`, detail: `新手唔使咁辛苦。建議下次減 10%（約 ${roundTo(w * 0.9, ex.inc)}kg），做好姿勢再慢慢加返。`, action: { type: 'deload', key: o.key }, actionLabel: '下次減 10%' });
-    } else if (last3.length === 3 && top(last3[0]) > 0 && last3.every(h => top(h) === top(last3[0])) && repsSum(last3[2]) <= repsSum(last3[0])) {
+    } else if (last3.length === 3 && top(last3[0]) > 0 && last3.every(h => top(h) === top(last3[0])) && bestReps(last3[2]) <= bestReps(last3[0])) {
       const w = top(last);
       add({ id: 'stall:' + o.key, level: 'adjust', title: `「${ex.name}」連續 3 次冇進步`, detail: `一直停喺 ${w}kg。建議下次減 10%（約 ${roundTo(w * 0.9, ex.inc)}kg）做多啲下，再重新加上去；亦檢查吓瞓覺同蛋白質夠唔夠。`, action: { type: 'deload', key: o.key }, actionLabel: '下次減 10%' });
     } else if (last.sets.every(s => (s.r || 0) >= hi) && maxRpe(last) > 0 && maxRpe(last) <= 6 && top(last) > 0) {
@@ -1524,7 +1524,7 @@ function planItems(exs, pain, g = curGym()) {
 }
 // 屋企啞鈴有上限（例如 2 × 10kg）：建議重量唔會超過，做多啲下就得
 const usesDb = k => ((C.exerciseEquip || {})[k] || []).some(r => r === 'dumbbells' || (Array.isArray(r) && r.includes('dumbbells')));
-const DB_ONE = ['gobletSquat', 'dbRow'];   // 只用一隻啞鈴：可以將兩隻嘅片都放上去
+const DB_ONE = ['gobletSquat', 'dbRow', 'dbRdl'];   // 只用一隻啞鈴：可以將兩隻嘅片都放上去
 // 有啞鈴片：計出做到嘅重量（手柄 = 最重 − 一隻上晒片），揀唔超過建議嘅最接近重量
 function dbWeights(g, one) {
   if (!g.plates || !g.dbKg) return null;
@@ -1794,7 +1794,7 @@ async function aiDaily(force) {
   if (!force && (S.aiLog || []).some(a => a.type === 'daily' && a.date === d)) return;
   dailyBusy = true; if (UI.tab === 'today') render();
   try {
-    const r = await aiCall(aiContext() + `\n\n## 請做每日小檢討（用 JSON 回覆）\n睇琴日（${addDays(d, -1)}）同最近 7 日：reply 用 3–4 句講做得好嘅地方、一樣可以改善嘅嘢，同今日建議做咩（考慮今日班次、精神、痛同時間；今日未答問答就按班表同最近紀錄估）。如果今日適合做運動，就出今日計劃（gym 或者 activity）；應該休息就 plan 用 null。`);
+    const r = await aiCall(aiContext() + `\n\n## 請做每日小檢討（用 JSON 回覆）\n睇琴日（${addDays(d, -1)}）同最近 7 日：reply 用 3–4 句講做得好嘅地方、一樣可以改善嘅嘢，同今日建議做咩（考慮今日班次、精神、痛同時間；今日未答問答就按班表同最近紀錄估）。如果今日適合做運動，就出今日計劃（gym 或者 activity）；應該休息就 plan 用 null。每日檢討唔會記錄任何嘢：log 一定用 null，唔好講「記低咗」或者「幫你計埋」；見到漏記就叫用戶喺 AI 對話講返。`);
     (S.aiLog = S.aiLog || []).push({ id: uid(), at: Date.now(), upd: Date.now(), date: d, type: 'daily', q: DAILY_Q, reply: r.reply, plan: r.plan, model: r.model, used: false });
     save();
   } catch (e) { UI.dailyErr = String(e.message || e).slice(0, 120); }
