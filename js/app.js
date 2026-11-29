@@ -49,6 +49,8 @@ if (C.homeSeed && !S.homeSeeded) {
   S.homeSeeded = true;
 }
 if (C.homeSeed && C.homeSeed.plates) { const g = (S.gyms || []).find(x => x.id === C.homeSeed.id); if (g && !g.plates && (g.upd || 0) <= 1) g.plates = C.homeSeed.plates; }
+// 全部喺屋企做嘅 AI／Claude 計劃係屋企訓練，唔計 gym 次數、唔影響 Gym A／B 輪替
+S.workouts.forEach(w => { if (w.ai && GYM_TYPES.includes(w.type) && (w.exercises || []).length && w.exercises.every(e => e.place === 'home')) { w.type = 'home'; w.upd = Date.now(); } });
 // 11/29：屋企換咗轉盤可調啞鈴（每隻 24kg）：刪舊片清單，建議按 1kg 計
 if (C.homeSeed && !S.dbDial) { const g = (S.gyms || []).find(x => x.id === C.homeSeed.id); if (g) { if (JSON.stringify(g.plates) === '[[1.25,4],[1.5,4],[2,4]]') delete g.plates; if (g.dbKg === 10) g.dbKg = 24; g.upd = Date.now(); } S.dbDial = true; }
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('儲存失敗：手機空間可能唔夠'); } }
@@ -1738,6 +1740,7 @@ const AI_SYS = `你係用戶嘅健身教練，喺佢自己整嘅健身 App 入�
 如果建議今日唔去 gym，可以出帶氧／活動計劃（type "activity"，kind 只可以係 walk、cycle、hike、run、other）。
 用戶講咗佢食咗咩、做咗咩運動、飲水、瞓覺、步數或者體重（或者叫你記錄），就放入 "log"，App 會自動記入；冇就 "log":null。只記用戶講咗嘅嘢，唔好估；運動唔知幾多分鐘就唔好記，喺 reply 問返佢；「動作清單／今日」已經有嘅唔好重複記。冇放入 log 就唔好講「記低咗」。
 飲品（水、茶、檸茶、奶、豆奶、湯，酒唔計）一定要計入飲水：用 day.waterAddMl 寫今次飲多咗幾多 ml（App 會自己加落今日總數）；用戶講今日總數先用 day.waterMl。冇講份量就按常見份量估（一支約 500ml、茶餐廳凍飲約 400ml、一杯／一罐約 330ml、一碗湯約 250ml），喺 reply 講係估。食物入面嘅飲品照樣記喺 meals，同時計入飲水。App 記唔到嘅（例如器材、左右力度）就話佢知 Claude 檢討時會睇到對話。
+出計劃前睇「今日」嘅 gym 紀錄：今日已經做咗嘅動作唔好再排。
 用戶最新講嘅嘢最重要：佢改咗計劃、時間或者想法（例如聽日唔去 gym），就跟佢重新諗，唔好照舊用「未來 7 日計劃」或者你之前講過嘅建議。reply 第一句直接答佢問嘅問題；今日對話講過嘅嘢（例如放工時間、伸展提醒、重量）唔好再重複。
 log 格式：{"meals":[{"date":"YYYY-MM-DD","slot":"breakfast|lunch|dinner|snack","note":"食咗咩"}],"activities":[{"date":"YYYY-MM-DD","kind":"walk|cycle|hike|run|badminton|recovery|other","minutes":20,"intensity":"light|moderate|vigorous","commute":false,"note":""}],"day":{"date":"YYYY-MM-DD","waterAddMl":900,"waterMl":當日總數（只係用戶講總數先用）,"sleepH":7,"steps":8000},"weight":63.5}（唔使嘅欄位唔好寫）
 只回覆一個 JSON 物件，唔好有其他字：{"reply":"俾用戶睇嘅解釋（2–5 句，追問就答短啲）","log":null 或者上面格式,"plan":null 或 {"type":"gym","title":"計劃名","warmup":true,"items":[{"key":"legPress","place":"gym","sets":2,"reps":[10,12],"note":"重量／提醒"}],"cardioMin":10} 或 {"type":"activity","title":"計劃名","kind":"walk","minutes":30,"note":"點做"}}`;
@@ -1871,7 +1874,7 @@ function aiModal() {
   const box = $('#modalBox'); if (box) box.scrollTop = box.scrollHeight;
 }
 function startAiPlan(e) {
-  const t = nextTemplate(), pain = (day().checkin || {}).pain || 'none';
+  const t = e.plan.items.every(it => it.place === 'home') ? 'home' : nextTemplate(), pain = (day().checkin || {}).pain || 'none';
   const items = e.plan.items.map(it => {
     const prog = progression(it.key, it.reps), w = dbCap(it.key, it.place === 'home' ? homeGym() : curGym(), prog.w);
     return { slot: it.key, key: it.key, subFrom: null, gymFrom: null, place: splitOn() || it.place === 'home' ? it.place : undefined, altUsed: false, reps: it.reps, slotReps: it.reps, note: it.note || '',
