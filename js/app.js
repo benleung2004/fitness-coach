@@ -49,6 +49,8 @@ if (C.homeSeed && !S.homeSeeded) {
   S.homeSeeded = true;
 }
 if (C.homeSeed && C.homeSeed.plates) { const g = (S.gyms || []).find(x => x.id === C.homeSeed.id); if (g && !g.plates && (g.upd || 0) <= 1) g.plates = C.homeSeed.plates; }
+// 11/29：屋企換咗轉盤可調啞鈴（每隻 24kg）：刪舊片清單，建議按 1kg 計
+if (C.homeSeed && !S.dbDial) { const g = (S.gyms || []).find(x => x.id === C.homeSeed.id); if (g) { if (JSON.stringify(g.plates) === '[[1.25,4],[1.5,4],[2,4]]') delete g.plates; if (g.dbKg === 10) g.dbKg = 24; g.upd = Date.now(); } S.dbDial = true; }
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('儲存失敗：手機空間可能唔夠'); } }
 function save() { persist(); scheduleSync(); }
 
@@ -1535,7 +1537,7 @@ function dbWeights(g, one) {
 }
 function dbCap(k, g, w) {
   if (!g || !g.dbKg || !usesDb(k) || w == null || w === '') return w;
-  const one = DB_ONE.includes(k), ws = dbWeights(g, one), max = one ? (ws ? ws[ws.length - 1] : g.dbKg * 2) : g.dbKg;
+  const one = DB_ONE.includes(k), ws = dbWeights(g, one), max = one && ws ? ws[ws.length - 1] : g.dbKg;
   if (!ws) return Math.min(w, max);
   return ws.filter(x => x <= w).pop() ?? ws[0];
 }

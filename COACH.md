@@ -93,7 +93,7 @@ App 同步時會將結果顯示喺「飲食」頁（🤖 …），冇剔蛋白�
   ```
   App 同步時見到 `noteUpd` 一樣（即係用戶之後冇再改過）先清空，彈一下「✅ Claude 已讀」提示（用戶唔想見到回覆卡）
 - 日子分界：凌晨 4 點前嘅紀錄計返前一日（`config.dayStartHour`，`today()`）
-- 屋企啞鈴：gym 有 `dbKg`（一隻上晒片最重）同 `plates`（[每片 kg, 片數]）；`dbWeights()` 計出做到嘅重量，`dbCap()` 建議重量唔會超過；單手動作（`DB_ONE`：高腳杯深蹲、單手划船）可以用晒兩隻嘅片
+- 屋企啞鈴：gym 有 `dbKg`（一隻上晒片最重）同 `plates`（[每片 kg, 片數]）；`dbWeights()` 計出做到嘅重量，`dbCap()` 建議重量唔會超過；單手動作（`DB_ONE`：高腳杯深蹲、單手划船）可以用晒兩隻嘅片。11/29 用戶屋企換咗轉盤可調啞鈴，每隻最重 24kg、冇 `plates`：建議按 1kg 計（上限 24kg），用家自己揀最近嗰格；舊片清單由一次性 `S.dbDial` 遷移刪咗
 - 快速記錄：撳咗變綠、再撳取消；activity 有 `q`（walk／commute／walkHome），水同瞓覺用 `days[*].qk` 記返原本數值
 - 手動補記（App 冇記到、用戶口述）：`logs/manual-notes.md`，分析時一齊睇
 

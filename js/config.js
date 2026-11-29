@@ -4,7 +4,7 @@
 // 改完記得將 sw.js 入面嘅 CACHE_VERSION 加 1，手機先會攞到新版。
 // =============================================================
 window.CONFIG = {
-  version: '1.26.6',
+  version: '1.26.7',
 
   // ---------- 每週 / 每日目標 ----------
   targets: {
@@ -320,7 +320,7 @@ window.CONFIG = {
     eq: ['legPress', 'chestPress', 'pecDeck', 'cable', 'assistPullup', 'backExt', 'abMachine', 'dumbbells', 'bench', 'treadmill', 'bike', 'elliptical'] },
   // 第一次用自動加「屋企」（之後喺 App 改）；dbKg = 屋企啞鈴最重幾 kg
   // plates：啞鈴片 [每片 kg, 片數]（兩隻啞鈴共用）；dbKg = 一隻啞鈴上晒片最重幾 kg
-  homeSeed: { id: 'home', name: '屋企', eq: ['dumbbells'], dbKg: 10, plates: [[1.25, 4], [1.5, 4], [2, 4]] },
+  homeSeed: { id: 'home', name: '屋企', eq: ['dumbbells'], dbKg: 24 },   // 轉盤可調啞鈴，每隻最重 24kg，1kg 建議、用家揀最近嗰格
   // 凌晨幾點前嘅紀錄計返前一日（夜更、宵夜）
   dayStartHour: 4,
   // 「複製俾 Claude」嘅背景（唔好寫身高體重等個人數字，App 會由手機資料加）
