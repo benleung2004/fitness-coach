@@ -187,7 +187,7 @@ async function syncNow(manual) {
     }
     if (!ok) throw new Error('多部機同時同步，稍後再試');
     SY.lastSync = Date.now(); SY.lastError = ''; saveSY();
-    uploadMeals(); fetchPartner(); fetchAck(); fetchMealNotes(); archiveAi();
+    uploadMeals(); fetchPartner(); fetchAck(); fetchMealNotes(); fetchClaudePlan(); archiveAi();
     if (manual) toast('☁️ 同步完成');
   } catch (e) {
     SY.lastError = e.message === 'auth' ? 'Token 無效、過期，或者冇呢個 repo 嘅權限' : (e.message === 'Failed to fetch' ? '連唔到 GitHub' : e.message);
@@ -233,6 +233,30 @@ async function fetchMealNotes() {
     }
     if (n) { save(); render(); }
   } catch (e) {}
+}
+// ---------- Claude 計劃：Claude 寫 data/claude-plan.json（{at,date,reply,plans:[AI 格式嘅 plan]}），App 變成今日嘅計劃卡 ----------
+const PLAN_PATH = USER === 'me' ? 'data/claude-plan.json' : `data/claude-plan-${USER}.json`;
+const CLAUDE_Q = '🧑‍🏫 Claude 計劃';
+async function fetchClaudePlan() {
+  try {
+    const r = await ghFetch({ headers: { Accept: 'application/vnd.github.raw' } }, PLAN_PATH);
+    if (!r.ok) return;
+    const a = JSON.parse(await r.text());
+    if (!a || !a.at || !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '') || a.date < today()) return;
+    const id0 = 'claude-' + a.at;
+    if ((S.aiLog || []).some(x => x.id.startsWith(id0)) || Object.keys(S.deleted || {}).some(k => k.startsWith(id0))) return;
+    const plans = (Array.isArray(a.plans) ? a.plans : []).slice(0, 3);
+    (plans.length ? plans : [null]).forEach((pl, i) => {
+      const p = aiParse(JSON.stringify({ reply: i ? '' : a.reply, plan: pl }));
+      (S.aiLog = S.aiLog || []).push({ id: id0 + '-' + i, at: a.at + i, upd: Date.now(), date: a.date, type: 'claude', q: CLAUDE_Q, reply: p.reply, plan: p.plan, model: 'claude', used: false });
+    });
+    save(); render(); toast('📋 Claude 放咗計劃入 App');
+  } catch (e) {}
+}
+function claudeCard() {
+  const es = (S.aiLog || []).filter(a => a.type === 'claude' && a.date === today());
+  if (!es.length) return '';
+  return `<div class="card"><h2>🧑‍🏫 Claude 今日計劃</h2>${es.map(e => (e.reply ? `<p class="small">${esc(e.reply).replace(/\n/g, '<br>')}</p>` : '') + aiPlanHtml(e)).join('')}</div>`;
 }
 // ---------- 舊 AI 對話（14 日前）搬去私人 repo 嘅月份檔，手機唔使一直存住 ----------
 let archiving = false;
@@ -1188,7 +1212,7 @@ function vToday() {
   let safety = '';
   if (syncReady() && SY.lastError) safety = `<div class="card"><b>☁️ 同步有問題</b><p class="small muted">${esc(SY.lastError)}。紀錄仍然安全存喺呢部機。</p><button class="btn sm ghost" data-act="openSettings">去設定</button></div>`;
   else if (!syncReady() && (S.workouts.length || S.activities.length) && (!S.lastBackup || diffDays(S.lastBackup, today()) >= 7)) safety = `<div class="card"><b>💾 一個禮拜冇備份</b><p class="small muted">未開同步：撳一下備份就得。</p><div class="row"><button class="btn sm" data-act="backupNow">一撳備份</button><button class="btn sm ghost" data-act="openSettings">設定同步</button></div></div>`;
-  return `${review}${safety}${dailyCard()}${main}${soreCard()}${insCard}${vPlanCard()}
+  return `${review}${safety}${claudeCard()}${dailyCard()}${main}${soreCard()}${insCard}${vPlanCard()}
   <div class="grid2" style="margin-bottom:12px">
     <button class="btn blue" data-act="dunno">🤷 唔知今日做咩</button>
     <button class="btn ghost" data-act="lowMode">🌙 好攰／夜更模式</button>
