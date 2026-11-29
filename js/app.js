@@ -1524,7 +1524,7 @@ function planItems(exs, pain, g = curGym()) {
 }
 // 屋企啞鈴有上限（例如 2 × 10kg）：建議重量唔會超過，做多啲下就得
 const usesDb = k => ((C.exerciseEquip || {})[k] || []).some(r => r === 'dumbbells' || (Array.isArray(r) && r.includes('dumbbells')));
-const DB_ONE = ['gobletSquat', 'dbRow', 'dbRdl'];   // 只用一隻啞鈴：可以將兩隻嘅片都放上去
+const DB_ONE = ['gobletSquat', 'dbRow'];   // 只用一隻啞鈴：可以將兩隻嘅片都放上去
 // 有啞鈴片：計出做到嘅重量（手柄 = 最重 − 一隻上晒片），揀唔超過建議嘅最接近重量
 function dbWeights(g, one) {
   if (!g.plates || !g.dbKg) return null;
