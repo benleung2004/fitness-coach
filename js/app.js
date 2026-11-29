@@ -1662,7 +1662,7 @@ function aiPrompt(full) {
 const AI_KEY = 'fc_ai';
 // 香港用得、准網頁直接連（CORS）嘅 AI；Gemini API 唔支援香港
 const AI_PROVIDERS = {
-  deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash', site: 'platform.deepseek.com' },
+  deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-v4-pro', site: 'platform.deepseek.com' },
   qwen: { name: '阿里雲 Qwen（國際版）', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus', site: 'modelstudio.console.alibabacloud.com' }
 };
 const aiCfg = () => { try { return JSON.parse(localStorage.getItem(AI_KEY) || '{}'); } catch (e) { return {}; } };
