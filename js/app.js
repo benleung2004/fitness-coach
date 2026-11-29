@@ -1036,7 +1036,7 @@ function recommend(ci) {
 
 // ---------- 畫面 ----------
 function render() {
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.tab));
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === (UI.tab === 'library' ? 'train' : UI.tab)));
   $('#topTitle').textContent = S.profile.nickname ? `${S.profile.nickname}'s 健身教練` : '健身教練';
   const sb = $('#switchBtn'); if (sb) sb.textContent = `⇄ ${partnerNick()}`;
   setSync();
@@ -1144,7 +1144,7 @@ function vRec(rec) {
       if (!key) return `<li class="muted"><s>${esc(C.exercises[gymFrom || s.key].name)}</s>（${gymFrom ? '冇機' : '今日'}略過）</li>`;
       const sets = setsFor(s, rec.template, rec.mode);
       const rp = repsOf(s, key);
-      return `<li>${exLink(key, esc(C.exercises[key].name))} <span class="muted">${sets} × ${rp[0]}–${rp[1]}${C.exercises[key].unit === 'sec' ? ' 秒' : ''}</span>${from ? ' <span class="chip warn">替代</span>' : ''}${gymFromChip(gymFrom)}${placeChip(place)}${musclesOf(key) ? `<br><span class="small muted">💪 ${esc(musclesOf(key))}</span>` : ''}</li>`;
+      return `<li>${exLink(key, esc(C.exercises[key].name))} <span class="muted">${sets} × ${rp[0]}–${rp[1]}${C.exercises[key].unit === 'sec' ? ' 秒' : ''}</span>${from ? ' <span class="chip warn">替代</span>' : ''}${gymFromChip(gymFrom)}${placeChip(place)}</li>`;
     }).join('')}</ul>
     ${(() => { const c = gymCardio(rec.mode); const mins = gymMinutes(list.filter(s => resolveEx(s.key, pain).key).map(s => ({ key: s.key, n: setsFor(s, rec.template, rec.mode) })), c);
       return `<p class="small">🔥 熱身 ${C.gymExtras.warmup.minutes} 分鐘 → 🏋️ 器械 → 🏃 ${esc(c.title)}</p><p class="small muted">預計大約 ${mins} 分鐘</p>`; })()}
@@ -1169,7 +1169,7 @@ function vRec(rec) {
     ${rec.why.filter(Boolean).length ? `<p class="small muted">原因：${rec.why.filter(Boolean).map(esc).join('；')}</p>` : ''}
     ${body}
     ${rec.minimum ? `<p class="small" style="margin-top:10px">🪫 ${esc(rec.minimum)}</p>` : ''}
-    ${rec.extra.length ? `<ul class="clean small muted">${rec.extra.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${rec.extra.length ? `<details><summary class="small">📌 提示（${rec.extra.length}）</summary><ul class="clean small muted">${rec.extra.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <div class="row" style="margin-top:8px"><button class="btn sm ghost" data-act="editCheckin">改答案</button><button class="btn sm ghost" data-act="aiOpen">🤖 問 AI</button></div>
   </div>`;
 }
@@ -1197,28 +1197,31 @@ function vToday() {
       <button class="btn sm ghost" data-act="seenReview" data-w="${lastWs}">收到</button></div>`;
   }
   const ci = x.checkin;
-  let main;
+  let main, form = false;
   if (x.restDay && !UI.editCheckin) main = vRec(recommend(ci || { shift: rosterShift(today()) || 'rest', energy: 'normal', sleepQ: 'ok', pain: 'none', time: 45, pref: 'any' }));
-  else if (!ci || UI.editCheckin) main = vCheckin(ci);
+  else if (!ci || UI.editCheckin) { main = vCheckin(ci); form = true; }
   else {
     const rec = recommend(ci);
     // 記低今日建議咗咩，之後用嚟分析「建議咗但做唔到」嘅情況
     if (rec.kind !== 'done' && x.rec !== rec.kind) { x.rec = rec.kind; save(); }
     main = vRec(rec);
   }
-  const wx = weatherState();
-  const ins = insights().filter(i => i.level !== 'info').slice(0, 2);
+  const ins = insights().filter(i => i.level !== 'info').slice(0, 1);
   const insCard = ins.length ? `<div class="card"><div class="row between"><h2>🧠 教練觀察</h2><button class="btn sm ghost" data-tab="progress">睇全部</button></div>${ins.map(insightHtml).join('')}</div>` : '';
   let safety = '';
   if (syncReady() && SY.lastError) safety = `<div class="card"><b>☁️ 同步有問題</b><p class="small muted">${esc(SY.lastError)}。紀錄仍然安全存喺呢部機。</p><button class="btn sm ghost" data-act="openSettings">去設定</button></div>`;
   else if (!syncReady() && (S.workouts.length || S.activities.length) && (!S.lastBackup || diffDays(S.lastBackup, today()) >= 7)) safety = `<div class="card"><b>💾 一個禮拜冇備份</b><p class="small muted">未開同步：撳一下備份就得。</p><div class="row"><button class="btn sm" data-act="backupNow">一撳備份</button><button class="btn sm ghost" data-act="openSettings">設定同步</button></div></div>`;
-  return `${review}${safety}${claudeCard()}${dailyCard()}${main}${soreCard()}${insCard}${vPlanCard()}
-  <div class="grid2" style="margin-bottom:12px">
-    <button class="btn blue" data-act="dunno">🤷 唔知今日做咩</button>
-    <button class="btn ghost" data-act="lowMode">🌙 好攰／夜更模式</button>
-  </div>
+  // 「今日做咩」得一張：Claude 計劃 > 有計劃嘅 AI 每日檢討 > App 建議；其餘收埋
+  const cc = claudeCard(), dc = dailyCard(), de = (S.aiLog || []).filter(a => a.type === 'daily' && a.date === today()).pop();
+  let top, rest;
+  if (form) { top = main + (cc || dc); rest = cc ? dc : ''; }
+  else if (cc) { top = cc; rest = dc + main; }
+  else if (de && de.plan) { top = dc; rest = main; }
+  else { top = main; rest = dc; }
+  const more = rest ? `<details style="margin:-4px 0 12px"><summary>💡 其他建議</summary>${rest}</details>` : '';
+  return `${review}${safety}${top}${more}${soreCard()}${insCard}${vPlanCard()}
   <div class="card">
-    <h2>今日清單</h2>
+    <h2>今日記錄</h2>
     <div class="checks">${items.map(([k, ic, l, sub]) => {
       const on = x.check[k] || auto[k];
       return `<button class="check ${on ? 'on' : ''}" data-act="toggleCheck" data-k="${k}"><span class="ic">${ic}</span>${l}<span class="sub">${esc(sub)}</span></button>`;
@@ -1227,28 +1230,24 @@ function vToday() {
       <label class="f">今日步數<input type="number" inputmode="numeric" data-field="steps" value="${x.steps ?? ''}" placeholder="例如 7000"></label>
       <label class="f">尋晚瞓咗（小時）<input type="number" inputmode="decimal" step="0.5" data-field="sleepH" value="${x.sleepH ?? ''}" placeholder="例如 7"></label>
     </div>
-  </div>
-  ${vWatchCard(x)}
-  <div class="card">
-    <div class="row between"><h2>快速記錄</h2><span class="small muted">綠色 = 已記錄，再撳取消</span></div>
+    <div class="small muted" style="margin:10px 0 6px">快速記錄（綠色 = 已記錄，再撳取消）</div>
     <div class="quick">${quickBtns().map(([q, label, extra]) => { const on = quickOn(q);
       return `<button class="btn ${on ? '' : 'ghost'}" data-act="quickToggle" data-q="${q}" ${extra || ''}>${on ? '✓ ' : ''}${label}</button>`; }).join('')}
       <button class="btn ${x.restDay ? '' : 'ghost'}" data-act="toggleRestDay" style="grid-column:1/-1">${x.restDay ? '✓ 今日休息（撳取消）' : '😌 今日唔做運動'}</button>
     </div>
+    ${vWatchCard(x)}
   </div>
   <div class="card">
     <h2>本週</h2>
     ${progressLine('Gym', ws.gym, C.targets.gymMin, `次（理想 ${C.targets.gymIdeal}）`)}
     ${progressLine('帶氧', ws.cardio, C.targets.cardioMinutes, '分鐘')}
     ${progressLine('有記錄', ws.logDays, C.targets.logDaysPerWeek, '日')}
-    ${wx.known ? `<p class="small muted">🌤️ ${esc(wx.text)}</p>` : ''}
   </div>`;
 }
 // ---------- 快速記錄：撳一下記低，綠色 = 已記錄，再撳就取消 ----------
 const quickBtns = () => [
   ['gym', '✅ Gym 做完'], ['walk', '🚶 行咗路', 'data-kind="walk" data-min="30"'],
   C.commute ? ['commute', '🚲 踩單車返工／放工', 'data-kind="cycle" data-min="30" data-commute="1"'] : ['commute', '🚶 行路返工／放工', 'data-kind="walk" data-min="20" data-commute="1"'],
-  ['water', '💧 飲咗 2L 水'], ['sleep', '😴 瞓咗 7 粒鐘'],
   C.commute ? ['walkHome', '🏠 行返屋企', `data-kind="walk" data-min="105" data-km="${C.rules.commuteKm}" data-commute="1"`] : ['walkHome', '⛰️ 行山', 'data-kind="hike" data-min="60"']
 ];
 function quickOn(q, d = today()) {
@@ -1327,9 +1326,9 @@ function rosterModal() {
 function vWatchCard(x) {
   const h = x.health;
   const t = h && h.at ? new Date(h.at) : null;
-  return `<div class="card"><div class="row between"><h2>⌚ Apple Watch</h2><button class="btn sm ghost" data-act="watchHelp">點設定</button></div>
+  return `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="row between small"><span>⌚ Apple Watch</span><button class="btn sm ghost" data-act="watchHelp">點設定</button></div>
     ${h ? `<p class="small">${[x.steps != null && `👟 ${x.steps} 步`, h.sleep != null && `😴 ${h.sleep}h`, h.rhr != null && `❤️ 靜止 ${h.rhr}`, h.hrv != null && `HRV ${h.hrv}`, h.ex != null && `🏃 運動 ${h.ex} 分`, h.kcal != null && `🔥 ${h.kcal} kcal`, h.km != null && `📏 ${h.km} km`].filter(Boolean).join(' · ')}</p>
-      <p class="small muted">上次讀取：${pad(t.getHours())}:${pad(t.getMinutes())}</p>` : '<p class="small muted">未讀取。撳「① 行捷徑」，完成後返嚟撳「② 貼上」。</p>'}
+      <p class="small muted">上次讀取：${pad(t.getHours())}:${pad(t.getMinutes())}</p>` : ''}
     <div class="grid2"><a class="btn sm ghost" href="shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}">① 行捷徑</a><button class="btn sm" data-act="pasteHealth">② 貼上手錶數據</button></div>
   </div>`;
 }
@@ -1379,9 +1378,9 @@ function vTrain() {
       ${gymBar()}
       <div class="big">${esc(C.phases[ph].name)}</div>
       <p>${esc(C.phases[ph].note)}</p>
-      <p class="small muted">每組休息：複合動作 90–120 秒，單關節／核心 60–90 秒。熱身 5–8 分鐘踩單車或快行，完咗伸展 5 分鐘。</p>
+      <details><summary>📏 規則（休息、熱身、升階段）</summary><p class="small muted">每組休息：複合動作 90–120 秒，單關節／核心 60–90 秒。熱身 5–8 分鐘踩單車或快行，完咗伸展 5 分鐘。</p>${p2}</details>
       ${weightGuideHtml(false)}
-      ${p2}
+      <button class="btn sm ghost block" data-tab="library" style="margin-top:8px">📖 動作圖鑑（示範、步驟、常見錯誤）</button>
     </div>
     ${C.phases[ph].rotation.map(tmplCard).join('')}
     <details class="card"><summary>睇${ph === 1 ? '第 2 階段' : '第 1 階段'}嘅訓練日</summary>${other.map(k => `<p><b>${esc(C.workouts[k].name)}</b>：${C.workouts[k].exercises.map(s => esc(C.exercises[s.key].name)).join('、')}</p>`).join('')}</details>
@@ -1601,6 +1600,7 @@ function placedItems(list, pain, pct = splitPct()) {
 function splitBox(mode) {
   if (!splitOn() || mode === 'commute') return '';
   const t = (day().checkin || {}).time, cur = splitPct();
+  if (!UI.splitOpen) return `<div class="row between small" style="margin:6px 0;flex-wrap:nowrap;gap:6px"><span>🏢＋🏠 ${esc(splitLabel(cur, t))}</span><button class="btn sm ghost" data-act="splitToggle">改</button></div>`;
   return `<div class="small" style="margin:8px 0 4px">🏢＋🏠 今日點分（🏠 = ${esc(homeGym().name)}）：</div><div class="opts">${SPLITS.map(([v]) =>
     `<button class="opt ${v === cur ? 'on' : ''}" data-act="splitPick" data-v="${v}">${esc(splitLabel(v, t))}</button>`).join('')}</div>`;
 }
@@ -2024,7 +2024,7 @@ function vActivity() {
     ${progressLine('中等強度分鐘（劇烈 ×2）', ws.cardio, C.targets.cardioMinutes, '')}
     <p class="small muted">輕鬆活動：${ws.light} 分鐘（唔計入目標）</p>
     ${ws.actKcal ? `<p class="small">🔥 本週活動大約燒咗 <b>${ws.actKcal} kcal</b>（估算，可能差 20–30%）</p>` : ''}
-    ${wx.known ? `<p class="small muted">🌤️ ${esc(wx.text)}${wx.runBad ? ' → 今日唔建議戶外跑步' : ''}</p>` : ''}
+    ${wx.runBad ? '<p class="small muted">🌤️ 今日天氣唔建議戶外跑步</p>' : ''}
   </div>
   <div class="card">
     <h2>記錄活動</h2>
@@ -2131,7 +2131,8 @@ function vProgress() {
       ${exKeys.length ? `<select data-act-change="strengthEx">${exKeys.map(k => `<option value="${k}" ${k === UI.strengthEx ? 'selected' : ''}>${esc(C.exercises[k].name)}</option>`).join('')}</select>
       ${strengthChart(UI.strengthEx)}` : '<p class="muted">做完第一次 gym 就會見到圖表。</p>'}
     </div>
-    <div class="card"><h2>🏅 里程碑</h2>${ach.map(m => `<div class="ms ${m.on ? '' : 'off'}">${m.on ? '🏅' : '⬜'} ${esc(m.text)}${m.on ? ` <span class="small muted">${shortDate(S.achieved[m.id])}</span>` : ''}</div>`).join('')}</div>
+    <div class="card"><h2>🏅 里程碑 <span class="small muted">${ach.filter(m => m.on).length}/${ach.length}</span></h2>${ach.filter(m => !m.on).slice(0, 3).map(m => `<div class="ms off">⬜ ${esc(m.text)}</div>`).join('')}
+      ${ach.some(m => m.on) ? `<details><summary class="small">睇已達成（${ach.filter(m => m.on).length}）</summary>${ach.filter(m => m.on).map(m => `<div class="ms">🏅 ${esc(m.text)} <span class="small muted">${shortDate(S.achieved[m.id])}</span></div>`).join('')}</details>` : ''}</div>
     <div class="card"><h2>📷 進度相（只存喺呢部手機）</h2>
       <p class="small muted">每 ${C.targets.photoEveryDays} 日影一次：正面、側面、背面，同一個位置同燈光。相片唔會匯出，亦唔會上傳。</p>
       <div class="grid2"><select id="pAngle"><option value="front">正面</option><option value="side">側面</option><option value="back">背面</option></select>
@@ -2149,7 +2150,6 @@ function vInsights() {
   const comp = exerciseCompletion().filter(o => o.planned >= 2);
   const maxMin = Math.max(1, ...mix.list.map(m => m.minutes));
   return `<div class="card"><h2>🧠 教練觀察（自動追蹤）</h2>
-    <p class="small muted">App 每次打開都會分析你嘅紀錄，見到需要調整就會喺度提你。撳「套用」即刻改計劃；想大改就匯出俾 Claude。</p>
     ${ins.length ? ins.map(insightHtml).join('') : '<p class="small muted">暫時冇需要調整嘅地方，繼續保持 👍（紀錄越多，觀察越準）</p>'}
     <h3>近 28 日做得多／做得少</h3>
     ${mix.list.length ? mix.list.map(m => `<div style="margin:6px 0"><div class="row between small"><span>${esc(m.label)}</span><span>${m.times} 次 · ${m.minutes} 分鐘</span></div><div class="bar"><i style="width:${Math.round(100 * m.minutes / maxMin)}%"></i></div></div>`).join('') : '<p class="small muted">未有紀錄。</p>'}
@@ -2358,8 +2358,7 @@ function vLibrary() {
   const entries = Object.entries(L.items).filter(([, it]) => g === 'all' || (g === 'plan' ? false : it.group === g) || (g === 'plan'));
   const list = g === 'plan' ? entries.filter(([k]) => plan.has(k)) : entries;
   return `<div class="card">
-    <h2>📖 動作圖鑑</h2>
-    <p class="small muted">撳任何動作睇示範、步驟同常見錯誤。喺 gym 唔識部機，就喺度搜尋英文名（例如 "Leg Press"）。</p>
+    <div class="row between"><h2>📖 動作圖鑑</h2><button class="btn sm ghost" data-tab="train">← 訓練</button></div>
     <input id="libSearch" placeholder="搜尋：腿推、chest、伸展…" autocomplete="off" value="${esc(UI.libQ || '')}">
     <div class="opts" style="margin-top:8px">
       <button class="opt ${g === 'all' ? 'on' : ''}" data-act="libGroup" data-g="all">全部</button>
@@ -2418,7 +2417,7 @@ function vFood() {
     <div class="grid3"><button class="btn ghost" data-act="water" data-ml="-250">−250</button><button class="btn" data-act="water" data-ml="250">+250ml</button><button class="btn" data-act="water" data-ml="500">+500ml</button></div>
   </div>
   <div class="card"><h2>🍳 蛋白質（每餐一份）</h2>
-    <p class="small muted">唔使計卡路里。每餐有一份掌心大嘅蛋白質就得：${N.proteinFoods.map(esc).join('、')}。</p>
+    <p class="small muted">每餐一份掌心大：蛋、肉、魚、豆腐、奶都得。</p>
     <div class="grid3">${[1, 2, 3].map(n => `<button class="check ${x.protein >= n ? 'on' : ''}" data-act="protein" data-n="${n}"><span class="ic">${['🌅', '☀️', '🌙'][n - 1]}</span>${['第 1 餐', '第 2 餐', '第 3 餐'][n - 1]}</button>`).join('')}</div>
     <p class="small muted">${esc(N.shakeNote)}</p></div>
 `;
@@ -2639,8 +2638,7 @@ function soreCard() {
   if (!a) return `<div class="card"><div class="row between"><div><b>💢 今日邊度酸？</b><div class="small muted">可選：揀咗就知自己練得啱唔啱</div></div><button class="btn sm ghost" data-act="openSore">揀位置</button></div></div>`;
   return `<div class="card"><div class="row between"><h2>💢 今日酸痛</h2><button class="btn sm ghost" data-act="openSore">更新</button></div>
     <p class="small">${a.keys.map(k => `<span class="chip ${a.lv[k] >= 2 ? 'warn' : ''}">${esc(SORE[k])}${a.lv[k] >= 2 ? ' 好酸' : ''}</span>`).join(' ')}</p>
-    ${a.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}
-    <p class="small muted">「酸」係肌肉，一般 1–3 日會好；關節「痛」就要停相關動作，喺每日問答揀「痛」。唔酸唔代表冇效。</p></div>`;
+    ${a.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}</div>`;
 }
 function soreModal() {
   const d = UI.sore;
@@ -2681,21 +2679,6 @@ const actions = {
     S.profile.upd = Date.now();
     if (w) S.body.push({ id: uid(), date: today(), weight: w, waist: null, upd: Date.now() });
     save(); render();
-  },
-  dunno() {
-    const ci = day().checkin || { shift: 'rest', energy: 'normal', sleepQ: 'ok', pain: 'none', time: 45, pref: 'any' };
-    const rec = recommend(ci);
-    modal(`<div class="muted small">${day().checkin ? '根據你今日嘅答案' : '你未答今日問題，當你休息日、精神普通、有 45 分鐘'}</div>
-      <div class="big" style="font-size:22px;font-weight:800;margin:8px 0">${rec.icon} ${esc(rec.title)}</div>
-      <p>${esc(rec.summary)}</p>${rec.minimum ? `<p class="small">🪫 ${esc(rec.minimum)}</p>` : ''}
-      ${rec.kind === 'gym' ? `<button class="btn block" data-act="startGym" data-t="${rec.template}" data-mode="${rec.mode}">開始</button>` : ''}
-      ${rec.kind === 'cardio' ? `<button class="btn block" data-act="logAct" data-kind="${rec.cardioKind}" data-min="${rec.minutes}">做完，記錄</button>` : ''}
-      <div style="height:8px"></div><button class="btn block ghost" data-act="closeModal">好，去做！</button>`);
-  },
-  lowMode() {
-    modal(`<h2>🌙 ${esc(C.recovery.name)}</h2><p class="small muted">${esc(C.recovery.note)}</p>
-      ${C.recovery.steps.map((s, i) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line);flex-wrap:nowrap"><input type="checkbox" aria-label="完成"> <span class="grow">${exLink(C.recovery.keys[i], esc(s))}</span></div>`).join('')}
-      <div class="grid2" style="margin-top:12px"><button class="btn ghost" data-act="closeModal">關閉</button><button class="btn" data-act="logRecovery">完成</button></div>`);
   },
   logRecovery() { closeModal(); addActivity({ date: today(), kind: 'recovery', minutes: 15, intensity: 'light', note: '恢復模式' }); toast('做得好，去休息啦 🌙'); },
   logHome() {
@@ -2794,7 +2777,8 @@ const actions = {
   },
   aiClearKey() { if (!confirm('喺呢部機刪除 AI key？')) return; try { localStorage.removeItem(AI_KEY); } catch (e) {} settingsModal(); toast('已刪除'); },
   setHome(el) { S.split = Object.assign({}, S.split || {}, { homeId: el.dataset.id || null, upd: Date.now() }); save(); render(); gymsModal(); toast(el.dataset.id ? '已設定屋企 🏠' : '已取消屋企'); },
-  splitPick(el) { S.split = Object.assign({}, S.split || {}, { pct: Number(el.dataset.v), upd: Date.now() }); save(); render(); },
+  splitPick(el) { S.split = Object.assign({}, S.split || {}, { pct: Number(el.dataset.v), upd: Date.now() }); UI.splitOpen = false; save(); render(); },
+  splitToggle() { UI.splitOpen = true; render(); },
   gymPick(el) { S.gymSel = { id: el.dataset.id, upd: Date.now() }; save(); render(); gymsModal(); toast('已轉 gym：' + curGym().name); },
   gymEdit(el) { UI.gymEdit = el.dataset.id; gymsModal(); },
   gymAdd() {
