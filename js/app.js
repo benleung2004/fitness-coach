@@ -1039,12 +1039,12 @@ function recommend(ci) {
 
 // ---------- 畫面 ----------
 function render() {
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === (UI.tab === 'library' ? 'train' : UI.tab)));
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === ({ library: 'train', stats: 'progress' }[UI.tab] || UI.tab)));
   $('#topTitle').textContent = S.profile.nickname ? `${S.profile.nickname}'s 健身教練` : '健身教練';
   const sb = $('#switchBtn'); if (sb) sb.textContent = `⇄ ${partnerNick()}`;
   setSync();
   $('#topSub').textContent = `${fmtDate(today())} · 第 ${weekNo()} 週 · 第 ${phase()} 階段`;
-  const views = { today: vToday, train: vTrain, library: vLibrary, activity: vActivity, progress: vProgress, food: vFood, partner: vPartner };
+  const views = { today: vToday, train: vTrain, library: vLibrary, activity: vActivity, progress: vProgress, food: vFood, partner: vPartner, stats: vStats };
   $('#app').innerHTML = views[UI.tab]();
   if (UI.tab === 'progress') fillPhotos();
   if (UI.tab === 'library') filterLibrary();
@@ -2107,6 +2107,7 @@ function vProgress() {
       <div class="stat"><div class="v">${steps.length ? Math.round(avg(steps)) : '–'}</div><div class="l">近 4 週平均步數</div></div>
       <div class="stat"><div class="v">${cur.adherence}%</div><div class="l">本週完成度</div></div>
     </div>
+    <button class="btn ghost block" data-tab="stats" style="margin-bottom:12px">📊 全部統計（做咗幾多、咩動作、幾多次）</button>
     ${vInsights()}
     <div class="card">
       <h2>身體數據</h2>
@@ -2191,15 +2192,62 @@ function lineChart(pts, unit) {
     ${p.map((q, i) => (i % step === 0 || i === p.length - 1) ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${q.l}</text>` : '').join('')}
   </svg><p class="small muted" style="margin:0">單位：${esc(unit)} · 最新 ${p[p.length - 1].v}</p>`;
 }
+// ---------- 📊 統計：揀範圍，睇做咗幾多、做過咩、幾多次 ----------
+const STAT_RANGES = [['4', '4 週'], ['12', '12 週'], ['all', '全部']];
+function vStats() {
+  const r = UI.statRange || '12', t = today();
+  const from = r === 'all' ? (S.profile.startDate || t) : addDays(weekStart(t), -7 * (Number(r) - 1));
+  const inR = x => x.date >= from && x.date <= t && !(S.deleted || {})[x.id];
+  const wks = S.workouts.filter(inR), acts = S.activities.filter(inR).filter(a => a.kind !== 'recovery');
+  const gymN = wks.filter(w => GYM_TYPES.includes(w.type)).length, homeN = wks.length - gymN;
+  const doneSets = e => e.altUsed ? [] : (e.sets || []).filter(x => x.done);
+  const setsN = sum(wks.map(w => sum((w.exercises || []).map(e => doneSets(e).length))));
+  const actMin = sum(acts.map(a => a.minutes || 0)), km = Math.round(sum(acts.map(a => Number(a.km) || 0)) * 10) / 10;
+  const days = Object.keys(S.days).filter(d => d >= from && d <= t);
+  const active = new Set(wks.concat(acts).map(x => x.date)).size;
+  // 每週運動分鐘（gym＋活動）
+  const weeks = []; for (let w = weekStart(from); w <= t; w = addDays(w, 7)) weeks.push(w);
+  const wk = weeks.slice(-26).map(w => { const e = addDays(w, 6), inW = x => x.date >= w && x.date <= e;
+    return { l: shortDate(w), v: sum(wks.filter(inW).map(x => x.minutes || 0)) + sum(acts.filter(inW).map(x => x.minutes || 0)) }; });
+  // 活動種類
+  const kinds = {}; acts.forEach(a => { const k = kinds[a.kind] = kinds[a.kind] || { n: 0, min: 0, km: 0 }; k.n++; k.min += a.minutes || 0; k.km += Number(a.km) || 0; });
+  // 每個動作
+  const ex = {}; wks.forEach(w => (w.exercises || []).forEach(e => { const ds_ = doneSets(e); if (!ds_.length || !C.exercises[e.key]) return;
+    const o = ex[e.key] = ex[e.key] || { n: 0, sets: 0, best: 0, last: '' }; o.n++; o.sets += ds_.length; o.best = Math.max(o.best, ...ds_.map(x => Number(x.w) || 0)); if (w.date > o.last) o.last = w.date; }));
+  const exRows = Object.entries(ex).sort((a, b) => b[1].n - a[1].n || b[1].sets - a[1].sets);
+  const waterOk = days.filter(d => (S.days[d].waterMl || 0) >= waterTarget(d)).length, prot3 = days.filter(d => (S.days[d].protein || 0) >= 3).length;
+  const mealsN = (S.meals || []).filter(inR).length;
+  return `<div class="card"><div class="row between"><h2>📊 統計</h2><button class="btn sm ghost" data-tab="progress">← 進度</button></div>
+      <div class="opts">${STAT_RANGES.map(([k, l]) => `<button class="opt ${k === r ? 'on' : ''}" data-act="statRange" data-r="${k}">${l}</button>`).join('')}</div>
+      <p class="small muted">${shortDate(from)} 至今</p></div>
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="stat"><div class="v">${gymN}</div><div class="l">🏢 gym 次數</div></div>
+      <div class="stat"><div class="v">${homeN}</div><div class="l">🏠 屋企訓練</div></div>
+      <div class="stat"><div class="v">${setsN}</div><div class="l">💪 總組數</div></div>
+      <div class="stat"><div class="v">${actMin}</div><div class="l">🚶 活動分鐘</div></div>
+      <div class="stat"><div class="v">${km || '–'}</div><div class="l">📏 公里</div></div>
+      <div class="stat"><div class="v">${active}</div><div class="l">🗓️ 有運動日數</div></div>
+    </div>
+    <div class="card"><h2>每週運動分鐘（gym＋活動）</h2>${barChart(wk, 0)}</div>
+    <div class="card"><h2>做過嘅動作</h2>${exRows.length ? `<table class="t"><tr><th style="text-align:left">動作</th><th>次數</th><th>組數</th><th>最重</th><th>最近</th></tr>
+      ${exRows.map(([k, o]) => `<tr><td style="text-align:left">${exLink(k, esc(C.exercises[k].name.split(' ')[0]))}</td><td>${o.n}</td><td>${o.sets}</td><td>${C.exercises[k].unit === 'kg' && o.best ? o.best + 'kg' : '–'}</td><td>${shortDate(o.last)}</td></tr>`).join('')}</table>` : '<p class="muted">呢段時間未有逐組記錄。</p>'}</div>
+    <div class="card"><h2>活動</h2>${Object.keys(kinds).length ? `<table class="t"><tr><th style="text-align:left">種類</th><th>次數</th><th>分鐘</th><th>公里</th></tr>
+      ${Object.entries(kinds).sort((a, b) => b[1].min - a[1].min).map(([k, o]) => `<tr><td style="text-align:left">${esc(ACT_KINDS[k] || k)}</td><td>${o.n}</td><td>${o.min}</td><td>${o.km ? Math.round(o.km * 10) / 10 : '–'}</td></tr>`).join('')}</table>` : '<p class="muted">呢段時間未有活動記錄。</p>'}</div>
+    <div class="card"><h2>習慣</h2><table class="t">
+      <tr><td style="text-align:left">💧 飲水達標</td><td>${waterOk} 日</td></tr>
+      <tr><td style="text-align:left">🍳 三餐都有蛋白質</td><td>${prot3} 日</td></tr>
+      <tr><td style="text-align:left">🥗 食物記錄</td><td>${mealsN} 餐</td></tr></table>
+      <p class="small muted">冇記錄嘅日子唔計。</p></div>`;
+}
 function barChart(pts, target) {
   const W = 320, H = 130, L = 8, R = 8, T = 14, B = 22;
-  const hi = Math.max(target * 1.2, ...pts.map(p => p.v || 0), 1);
+  const hi = Math.max((target || 0) * 1.2, ...pts.map(p => p.v || 0), 1);
   const bw = (W - L - R) / pts.length;
   const y = v => T + (H - T - B) * (1 - v / hi);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="每週數據">
-    <line x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}" stroke="var(--warn)" stroke-dasharray="4 4"/>
-    <text x="${W - R}" y="${y(target) - 3}" text-anchor="end">目標 ${target}</text>
-    ${pts.map((p, i) => `<rect x="${L + i * bw + 3}" y="${y(p.v || 0)}" width="${bw - 6}" height="${Math.max(0, H - B - y(p.v || 0))}" rx="3" fill="${(p.v || 0) >= target ? 'var(--accent)' : 'var(--blue)'}"><title>${p.l}: ${p.v}</title></rect>`).join('')}
+    ${target ? `<line x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}" stroke="var(--warn)" stroke-dasharray="4 4"/>
+    <text x="${W - R}" y="${y(target) - 3}" text-anchor="end">目標 ${target}</text>` : ''}
+    ${pts.map((p, i) => `<rect x="${L + i * bw + Math.min(3, bw / 6)}" y="${y(p.v || 0)}" width="${Math.max(1, bw - Math.min(6, bw / 3))}" height="${Math.max(0, H - B - y(p.v || 0))}" rx="3" fill="${!target || (p.v || 0) >= target ? 'var(--accent)' : 'var(--blue)'}"><title>${p.l}: ${p.v}</title></rect>`).join('')}
     ${pts.map((p, i) => i % 2 === pts.length % 2 ? '' : `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${p.l}</text>`).join('')}
   </svg>`;
 }
@@ -2826,6 +2874,7 @@ const actions = {
     UI.mm = null; UI.mmAi = null; UI.mmWhy = ''; closeModal(); swapItem(i, k);
   },
   libGroup(el) { UI.libGroup = el.dataset.g; render(); },
+  statRange(el) { UI.statRange = el.dataset.r; render(); },
   seenReview(el) { S.reviewSeen = el.dataset.w; save(); render(); },
   startGym(el) {
     closeModal();
