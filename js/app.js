@@ -254,8 +254,9 @@ async function fetchClaudePlan() {
   } catch (e) {}
 }
 function claudeCard() {
-  const es = (S.aiLog || []).filter(a => a.type === 'claude' && a.date === today());
-  if (!es.length) return '';
+  const all = (S.aiLog || []).filter(a => a.type === 'claude' && a.date === today());
+  if (!all.length) return '';
+  const g = all[all.length - 1].id.replace(/-\d+$/, '-'), es = all.filter(a => a.id.startsWith(g));   // 只顯示最新一次放入嘅計劃
   return `<div class="card"><h2>🧑‍🏫 Claude 今日計劃</h2>${es.map(e => (e.reply ? `<p class="small">${esc(e.reply).replace(/\n/g, '<br>')}</p>` : '') + aiPlanHtml(e)).join('')}</div>`;
 }
 // ---------- 舊 AI 對話（14 日前）搬去私人 repo 嘅月份檔，手機唔使一直存住 ----------
@@ -1845,7 +1846,7 @@ function dailyCard() {
 function aiPlanHtml(e) {
   if (!e.plan) return '';
   if (e.plan.type === 'activity') return `<div class="card" style="margin:4px 0 0"><b>📋 ${esc(e.plan.title)}</b><p class="small">${esc(ACT_KINDS[e.plan.kind] || e.plan.kind)} ${e.plan.minutes} 分鐘${e.plan.note ? '：' + esc(e.plan.note) : ''}</p>
-    ${e.used ? '<p class="small muted">✅ 已記錄</p>' : `<button class="btn sm block" data-act="aiUse" data-id="${e.id}">✓ 做完，記錄</button>`}</div>`;
+    ${e.used || S.activities.some(a => a.date === e.date && a.kind === e.plan.kind) ? '<p class="small muted">✅ 已記錄</p>' : `<button class="btn sm block" data-act="aiUse" data-id="${e.id}">✓ 做完，記錄</button>`}</div>`;
   return `<div class="card" style="margin:4px 0 0"><b>📋 ${esc(e.plan.title)}</b><ul class="clean small">${e.plan.items.map(it => `<li>${exLink(it.key, esc(C.exercises[it.key].name))}${placeChip(it.place)} <span class="muted">${it.sets} × ${it.reps[0]}–${it.reps[1]}${C.exercises[it.key].unit === 'sec' ? ' 秒' : ''}</span>${it.note ? `<br><span class="muted">${esc(it.note)}</span>` : ''}</li>`).join('')}</ul>
     ${e.plan.cardioMin ? `<p class="small">🏃 最後帶氧 ${e.plan.cardioMin} 分鐘</p>` : ''}
     ${e.used ? '<p class="small muted">✅ 已用呢個計劃</p>' : S.active ? '<p class="small muted">而家有訓練進行緊，完成或者取消咗先用得。</p>' : `<button class="btn sm block" data-act="aiUse" data-id="${e.id}">▶️ 開始（引導模式）</button>`}</div>`;
