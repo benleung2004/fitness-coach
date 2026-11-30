@@ -53,6 +53,10 @@ if (C.homeSeed && C.homeSeed.plates) { const g = (S.gyms || []).find(x => x.id =
 S.workouts.forEach(w => { if (w.ai && GYM_TYPES.includes(w.type) && (w.exercises || []).length && w.exercises.every(e => e.place === 'home')) { w.type = 'home'; w.upd = Date.now(); } });
 // 11/29：屋企換咗轉盤可調啞鈴（每隻 24kg）：刪舊片清單，建議按 1kg 計
 if (C.homeSeed && !S.dbDial) { const g = (S.gyms || []).find(x => x.id === C.homeSeed.id); if (g) { if (JSON.stringify(g.plates) === '[[1.25,4],[1.5,4],[2,4]]') delete g.plates; if (g.dbKg === 10) g.dbKg = 24; g.upd = Date.now(); } S.dbDial = true; }
+// 同一餐先影相後寫名（或者相反）會變咗兩條：合併做一條（3 個鐘內）
+mergeMeals();
+// 2026-11-29 兩張身形相誤用食物相上載（Claude 已經喺 repo 刪咗）
+['mx1vp1wi8jfs', 'mx1vp7yex77h'].forEach(id => { if ((S.meals || []).some(m => m.id === id)) { S.deleted[id] = Date.now(); S.meals = S.meals.filter(m => m.id !== id); } });
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('儲存失敗：手機空間可能唔夠'); } }
 function save() { persist(); scheduleSync(); }
 
@@ -1720,6 +1724,18 @@ function aiContext() {
     '', '## 動作清單（key｜名｜類型｜單位｜練邊度｜邊度做得到）— plan 只可以用呢度嘅 key', ...cat
   ].filter(v => v !== '').join('\n');
 }
+// 同一餐嘅相（冇寫名）同文字紀錄（3 個鐘內）：將名放入相嗰條，刪走文字嗰條
+function mealMate(date, slot, at, wantText) {
+  return (S.meals || []).filter(m => m.date === date && m.slot === slot && !(S.deleted || {})[m.id] && Math.abs(m.at - at) <= 3 * 3600e3
+    && (wantText ? m.text && m.note : !m.text && !m.note)).sort((a, b) => b.at - a.at)[0];
+}
+function mergeMeals() {
+  (S.meals || []).filter(m => !m.text && !m.note && !(S.deleted || {})[m.id]).forEach(ph => {
+    const t = mealMate(ph.date, ph.slot, ph.at, true); if (!t) return;
+    ph.note = t.note; if (ph.protein == null) ph.protein = t.protein; ph.upd = Date.now();
+    S.deleted[t.id] = Date.now(); S.meals = S.meals.filter(m => m.id !== t.id);
+  });
+}
 // 一日嘅紀錄：冇輸入就寫「未記錄」，AI 唔會當做 0
 function dayFacts(d) {
   const x = S.days[d] || {}, NA = '未記錄', ci = x.checkin;
@@ -1728,7 +1744,7 @@ function dayFacts(d) {
     `- 問答：${ci ? `班次 ${(C.shifts[ci.shift] || {}).name || ci.shift}、精神 ${ci.energy}、瞓 ${ci.sleepQ}、痛 ${PAIN[ci.pain] || ci.pain}、有 ${ci.time} 分鐘、想做 ${ci.pref}` : NA}`,
     `- gym：${wk.length ? wk.map(w => `${workoutName(w)}${w.minutes ? ' ' + w.minutes + ' 分鐘' : ''}：` + ((w.exercises || []).map(e => `${e.key} ${e.sets.filter(s => s.done).map(s => `${s.w ?? ''}${s.w != null ? 'kg' : ''}×${s.r ?? '?'}`).join('/')}`).join('；') || '（快速記錄，冇逐組）')).join(' | ') : NA}`,
     `- 活動：${ac.length ? ac.map(a => `${ACT_KINDS[a.kind] || a.kind} ${a.minutes} 分鐘`).join('、') : NA}`,
-    `- 飲食：${ml.length ? ml.map(m => `${MEAL_SLOTS[m.slot] || ''} ${m.note || (m.ai && m.ai.desc) || '（相，未分析）'}${m.ai && m.ai.protein != null ? `（蛋白質約 ${m.ai.protein}g）` : ''}`).join('；') : NA}`,
+    `- 飲食：${ml.length ? ml.map(m => `${MEAL_SLOTS[m.slot] || ''} ${m.note || (m.ai && m.ai.desc) || '（有相，但你睇唔到相；冇寫食咩）'}${m.ai && m.ai.protein != null ? `（蛋白質約 ${m.ai.protein}g）` : ''}`).join('；') : NA}`,
     `- 瞓覺：${x.sleepH != null ? x.sleepH + ' 小時' : NA}；飲水：${x.waterMl ? x.waterMl + 'ml' : NA}；步數：${x.steps != null ? x.steps : NA}`,
     `- 酸痛：${x.sore && Object.keys(x.sore.r || {}).length ? Object.keys(x.sore.r).map(k => SORE[k]).join('、') : NA}`].join('\n');
 }
@@ -1737,6 +1753,7 @@ const AI_SYS = `你係用戶嘅健身教練，喺佢自己整嘅健身 App 入�
 如果用戶想今日點練（例如時間、地點、痛、精神），就出一個今日計劃：只用「動作清單」入面嘅 key，place 只可以係 "gym" 或 "home"，要揀嗰個地方「做得到」嘅動作；gym 嘅動作排先，屋企排後；時間要夾到佢講嘅分鐘數（熱身 5 分鐘、每組連休息複合約 2.5 分鐘、其他 2 分鐘）。
 重量建議參考「每個動作最近一次」同「最近 14 日 gym」，寫喺 note（例如「試 30kg」）；屋企啞鈴重量要按佢有嘅器材。
 寫住「未記錄」或者冇出現嘅資料＝用戶冇輸入，唔好當做 0、唔好話佢冇做、唔好叫佢補記，只根據有記錄嘅資料講。
+你睇唔到相。「飲食」有寫食咩就係已經記低咗（有相都一樣，同一餐唔好當兩餐）；寫住「有相…冇寫食咩」就直接講你睇唔到相，叫用戶講食咗咩（Claude 檢討時會睇相）。
 如果建議今日唔去 gym，可以出帶氧／活動計劃（type "activity"，kind 只可以係 walk、cycle、hike、run、other）。
 用戶講咗佢食咗咩、做咗咩運動、飲水、瞓覺、步數或者體重（或者叫你記錄），就放入 "log"，App 會自動記入；冇就 "log":null。只記用戶講咗嘅嘢，唔好估；運動唔知幾多分鐘就唔好記，喺 reply 問返佢；「動作清單／今日」已經有嘅唔好重複記。冇放入 log 就唔好講「記低咗」。
 飲品（水、茶、檸茶、奶、豆奶、湯，酒唔計）一定要計入飲水：用 day.waterAddMl 寫今次飲多咗幾多 ml（App 會自己加落今日總數）；用戶講今日總數先用 day.waterMl。冇講份量就按常見份量估（一支約 500ml、茶餐廳凍飲約 400ml、一杯／一罐約 330ml、一碗湯約 250ml），喺 reply 講係估。食物入面嘅飲品照樣記喺 meals，同時計入飲水。App 記唔到嘅（例如器材、左右力度）就話佢知 Claude 檢討時會睇到對話。
@@ -2962,8 +2979,9 @@ const actions = {
   async saveMealText() {
     const note = ($('#mealNote').value || '').trim().slice(0, 200);
     if (!note) { toast('先寫低食咗咩'); return; }
-    const m = { id: uid(), date: today(), at: Date.now(), slot: UI.mealSlot || mealSlotNow(), note, text: true, up: false, upd: Date.now(), protein: mealProtein(note) };
-    (S.meals = S.meals || []).push(m); syncProtein(m.date);
+    const slot = UI.mealSlot || mealSlotNow(), ph = mealMate(today(), slot, Date.now(), false);
+    if (ph) { ph.note = note; if (ph.protein == null) ph.protein = mealProtein(note); ph.upd = Date.now(); syncProtein(ph.date); }
+    else { const m = { id: uid(), date: today(), at: Date.now(), slot, note, text: true, up: false, upd: Date.now(), protein: mealProtein(note) }; (S.meals = S.meals || []).push(m); syncProtein(m.date); }
     UI.mealDraft = ''; UI.mealSlot = null; save(); render();
     if (!syncReady()) { toast('✅ 已記錄（只喺呢部機，開同步先會俾 Claude）'); return; }
     toast('✅ 已記錄，同步緊…');
@@ -3109,11 +3127,14 @@ document.addEventListener('change', async e => {
   if (t.id === 'mealFile' && t.files[0]) {
     try {
       const blob = await shrink(t.files[0], 900, 0.75);
-      const m = { id: uid(), date: today(), at: Date.now(), slot: UI.mealSlot || mealSlotNow(), note: ($('#mealNote') || {}).value ? $('#mealNote').value.trim().slice(0, 200) : '', up: false, upd: Date.now() };
+      const slot = UI.mealSlot || mealSlotNow(), note = ($('#mealNote') || {}).value ? $('#mealNote').value.trim().slice(0, 200) : '';
+      const tx = note ? null : mealMate(today(), slot, Date.now(), true);   // 頭先寫咗名：相加落嗰條
+      const m = tx || { id: uid(), date: today(), at: Date.now(), slot, note, up: false, upd: Date.now() };
       UI.mealDraft = '';
       await photoTx('readwrite', st => st.put({ id: m.id, kind: 'meal', date: m.date, blob }));
-      m.protein = mealProtein(m.note);
-      (S.meals = S.meals || []).push(m); syncProtein(m.date);
+      if (tx) { delete tx.text; tx.up = false; tx.upd = Date.now(); }
+      else { m.protein = mealProtein(m.note); (S.meals = S.meals || []).push(m); }
+      syncProtein(m.date);
       UI.mealSlot = null; save(); render();
       toast(syncReady() ? '📸 已記錄，上載緊…' : '📸 已記錄（只喺呢部機）');
       uploadMeals();
