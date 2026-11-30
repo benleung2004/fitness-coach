@@ -23,6 +23,8 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const avg = a => a.length ? sum(a) / a.length : null;
 const r1 = n => Math.round(n * 10) / 10;
 const $ = sel => document.querySelector(sel);
+// iPhone Safari 無視 user-scalable=no：擋雙指放大
+['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const fmtDate = s => { const d = pd(s); return `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`; };
 const shortDate = s => { const d = pd(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
