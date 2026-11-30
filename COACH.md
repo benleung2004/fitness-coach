@@ -100,6 +100,7 @@ App 同步時會將結果顯示喺「飲食」頁（🤖 …），冇剔蛋白�
 - 食物合併（v1.29.0）：同一日同一餐 3 個鐘內，先影相後寫名（或者相反）會合併做一條（`mealMate`／`mergeMeals`，開 App 自動合併舊紀錄）。App 嘅 AI 睇唔到相：相冇寫名就會叫用戶講食咗咩；Claude 檢討時要睇相，寫入 `claude-meals.json`。
 - 身形相要用進度頁相片功能（只留手機）；11/29 兩張誤用食物相上載，Claude 已喺 fitness-data 刪咗（git 歷史仍有），App 用 migration 隱藏嗰兩條。
 - 目標（11/30）：增肌、唔使減重；`goalText`／`nutritionGoal`（蛋白質每日約 100–120g）。屋企 11/30 起有瑜伽墊，可以排瞓地動作（寫喺 `aiBackground`）。
+- 外觀（v1.30.0）：設定 → 🎨 外觀：跟手機／淺色／深色（`localStorage fc_theme`，只存喺部機，唔同步）。深色＝紫藍漸變玻璃，淺色＝淺色磨砂玻璃；顏色全部喺 `css/style.css` 嘅 CSS 變數。底部 tab 係浮動玻璃膠囊，漸變 pill 彈去㩒咗嘅 tab（`movePill()`）。iPhone 狀態列字色喺 `index.html` 開 App 時揀，改完外觀要完全關咗 App 再開先跟。
 - 11/29 精簡（v1.27.0）：主頁「今日做咩」得一張（Claude 計劃 > 有 plan 嘅 AI 每日檢討 > App 建議），其餘收埋喺「💡 其他建議」；冇咗「唔知今日做咩」「好攰／夜更模式」掣（好攰喺每日問答揀精神）；今日點分縮做一行（`UI.splitOpen`）；圖鑑唔再係分頁，喺訓練頁入
 - 手動補記（App 冇記到、用戶口述）：`logs/manual-notes.md`，分析時一齊睇
 

@@ -1044,6 +1044,7 @@ function recommend(ci) {
 // ---------- 畫面 ----------
 function render() {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === ({ library: 'train', stats: 'progress' }[UI.tab] || UI.tab)));
+  movePill();
   $('#topTitle').textContent = S.profile.nickname ? `${S.profile.nickname}'s 健身教練` : '健身教練';
   const sb = $('#switchBtn'); if (sb) sb.textContent = `⇄ ${partnerNick()}`;
   setSync();
@@ -1736,6 +1737,30 @@ function mergeMeals() {
     S.deleted[t.id] = Date.now(); S.meals = S.meals.filter(m => m.id !== t.id);
   });
 }
+// 底部 tab 列：漸變色 pill 彈去而家嗰個 tab
+function movePill() {
+  const nav = $('.tabs'); if (!nav) return;
+  let p = nav.querySelector('.tab-pill');
+  if (!p) { p = document.createElement('div'); p.className = 'tab-pill'; p.innerHTML = '<i></i>'; nav.prepend(p); }
+  const on = nav.querySelector('.tab.on');
+  p.style.opacity = on ? 1 : 0; if (!on) return;
+  const x = on.offsetLeft, first = !p.dataset.x;
+  if (first) p.style.transition = 'none';
+  else if (p.dataset.x !== String(x)) { p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); }
+  p.dataset.x = x; p.style.width = on.offsetWidth + 'px'; p.style.transform = `translateX(${x}px)`;
+  if (first) requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = ''; }));
+}
+addEventListener('resize', () => { const p = $('.tab-pill'); if (p) delete p.dataset.x; movePill(); });
+// 外觀：auto（跟手機）／light／dark，只存喺呢部機
+function themePref() { try { return localStorage.getItem('fc_theme') || 'auto'; } catch (e) { return 'auto'; } }
+function applyTheme() {
+  const t = themePref(), r = document.documentElement;
+  if (t === 'auto') delete r.dataset.theme; else r.dataset.theme = t;
+  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#0e0b1f' : '#eef0fb';
+}
+applyTheme();
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
 // 一日嘅紀錄：冇輸入就寫「未記錄」，AI 唔會當做 0
 function dayFacts(d) {
   const x = S.days[d] || {}, NA = '未記錄', ci = x.checkin;
@@ -2502,7 +2527,9 @@ function settingsModal() {
     <label class="row f"><input type="checkbox" id="sGf" ${p.gfMode ? 'checked' : ''}> 同${esc(C.partner.name)}一齊做運動</label>
     ${C.commute ? `<label class="f">屋企位置<input id="sHome" value="${esc(p.home || '')}" placeholder="${esc(C.commute.homeDefault)}"></label>` : ''}
     <button class="btn block" data-act="saveSettings">儲存設定</button>
-    <div style="height:8px"></div>
+    <h3 style="margin-top:16px">🎨 外觀</h3>
+    <div class="seg" style="grid-template-columns:repeat(3,1fr)">${[['auto', '跟手機'], ['light', '☀️ 淺色'], ['dark', '🌙 深色']].map(([k, v]) => `<button class="seg-b ${themePref() === k ? 'on' : ''}" data-act="setTheme" data-t="${k}">${v}</button>`).join('')}</div>
+    <div style="height:12px"></div>
     <div class="grid2"><button class="btn ghost" data-act="openRoster">📅 班表</button><button class="btn ghost" data-act="openGyms">🏢 我嘅 gym</button></div>
     <h3 style="margin-top:20px">🤖 想 Claude 改咩？</h3>
     <textarea id="sNote" placeholder="可以唔填，例如：晚更好難去 gym">${esc(S.noteForClaude)}</textarea>
@@ -2975,6 +3002,10 @@ const actions = {
   },
   async delPhoto(el) { if (confirm('刪除呢張相？')) { await photoTx('readwrite', st => st.delete(el.dataset.id)); fillPhotos(); } },
   openSettings() { settingsModal(); },
+  setTheme(el) {
+    try { localStorage.setItem('fc_theme', el.dataset.t); } catch (e) {}
+    applyTheme(); el.parentNode.querySelectorAll('.seg-b').forEach(b => b.classList.toggle('on', b === el));
+  },
   watchHelp() { watchHelp(); },
   async saveMealText() {
     const note = ($('#mealNote').value || '').trim().slice(0, 200);

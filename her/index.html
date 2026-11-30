@@ -4,10 +4,16 @@
 <meta charset="utf-8">
 <base href="../">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0e0b1f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+// 外觀（跟手機／淺色／深色）：喺 CSS 之前設定，唔會閃；iPhone 狀態列字色跟住揀
+(function () { var t = 'auto'; try { t = localStorage.getItem('fc_theme') || 'auto'; } catch (e) {}
+  if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.write('<meta name="apple-mobile-web-app-status-bar-style" content="' + (dark ? 'black-translucent' : 'default') + '">'); })();
+</script>
 <meta name="apple-mobile-web-app-title" content="健身教練">
 <title>健身教練</title>
 <link rel="manifest" href="her/manifest.webmanifest">
