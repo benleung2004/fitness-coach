@@ -1847,16 +1847,38 @@ function aiApplyLog(L) {
 }
 async function aiCall(user) {
   const c = aiCfg(), P = aiProv(), model = (c.model || P.model).trim();
-  for (let t = 0; t < 2; t++) {
-    const r = await fetch(P.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.key },
-      body: JSON.stringify({ model, temperature: 0.4, max_tokens: 3000, response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: AI_SYS }, ...(Array.isArray(user) ? user : [{ role: 'user', content: user }])] }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || j.message || ('HTTP ' + r.status));
-    const txt = ((((j.choices || [])[0] || {}).message || {}).content || '').trim();
-    if (txt) return Object.assign(aiParse(txt), { model });
-  }
-  throw new Error('AI 冇回覆，再試一次');
+  const chat = Array.isArray(user);
+  const body = { model, temperature: 0.4, max_tokens: 3000, response_format: { type: 'json_object' },
+    messages: [{ role: 'system', content: AI_SYS }, ...(chat ? user : [{ role: 'user', content: user }])] };
+  if (chat && c.provider === 'deepseek' && model === 'deepseek-v4-pro') body.thinking = { type: 'disabled' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(P.url, { method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.key }, body: JSON.stringify(body) });
+      if (!r.ok) {
+        const error = await r.json().catch(() => ({}));
+        throw new Error('HTTP ' + r.status + ' ' + (error.error?.message || error.message || ''));
+      }
+      const j = await r.json();
+      const choice = j.choices?.[0];
+      if (choice?.finish_reason === 'length') {
+        if (attempt === 0) { body.max_tokens = 6000; continue; }
+        throw new Error('AI 回覆超出長度上限');
+      }
+      const txt = choice?.message?.content?.trim();
+      if (txt) {
+        const result = aiParse(txt);
+        if (result.reply.trim()) return Object.assign(result, { model });
+      }
+    }
+    throw new Error('AI 傳返空白回覆');
+  } catch (err) {
+    if (controller.signal.aborted) throw new Error('等咗兩分鐘，AI 仍未完成回覆');
+    if (err instanceof SyntaxError) throw new Error('AI 傳返嘅格式未能讀取');
+    throw err;
+  } finally { clearTimeout(timer); }
 }
 // 今日對話用真正一問一答傳俾 AI，用戶最新嗰句擺最後
 function aiAsk(q) {
@@ -1914,7 +1936,9 @@ function aiModal() {
     ${daySep(t)}
     <div class="chat" id="aiChat">${today_.length ? today_.map(chatHtml).join('')
       : `<div class="bub ai">你好！想今日點練、換動作、問食咩都得 💪<div class="opts" style="margin-top:6px">${ideas.map(x => `<button class="opt" data-act="aiIdea" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}</div>
-    <div class="row" style="flex-wrap:nowrap;gap:6px;align-items:flex-end"><textarea id="aiQ" rows="2" style="margin:0;flex:1" placeholder="問 AI…">${esc(UI.aiQ || '')}</textarea><button class="btn" data-act="aiSend" id="aiSendBtn" style="width:auto">送出</button></div>`);
+    ${UI.aiBusy ? '<p role="status">🤖 處理緊你嘅訊息，請稍候…</p>' : ''}
+    ${UI.aiErr ? `<p role="alert">AI 出錯：${esc(UI.aiErr)}</p>` : ''}
+    <div class="row" style="flex-wrap:nowrap;gap:6px;align-items:flex-end"><textarea ${UI.aiBusy ? 'readonly' : ''} id="aiQ" rows="2" style="margin:0;flex:1" placeholder="問 AI…">${esc(UI.aiQ || '')}</textarea><button class="btn" data-act="aiSend" id="aiSendBtn" style="width:auto" ${UI.aiBusy ? 'disabled' : ''}>${UI.aiBusy ? '諗緊…' : UI.aiErr ? '重試' : '送出'}</button></div>`);
   const box = $('#modalBox'); if (box) box.scrollTop = box.scrollHeight;
 }
 function startAiPlan(e) {
@@ -2848,17 +2872,18 @@ const actions = {
   aiOpen() { UI.aiHist = false; aiModal(); },
   aiHist() { UI.aiHist = !UI.aiHist; aiModal(); },
   aiDailyNow() { UI.dailyErr = ''; aiDaily(true); },
-  aiIdea(el) { const t = $('#aiQ'); if (t) t.value = el.dataset.t; },
+  aiIdea(el) { const t = $('#aiQ'); if (t && !UI.aiBusy) t.value = el.dataset.t; },
   async aiSend() {
+    if (UI.aiBusy) return;
     const q = (($('#aiQ') || {}).value || '').trim(); if (!q) { toast('寫低你想點先'); return; }
-    UI.aiQ = q; const b = $('#aiSendBtn'); if (b) { b.disabled = true; b.textContent = '諗緊…'; }
-    const ch = $('#aiChat'); if (ch) { ch.insertAdjacentHTML('beforeend', `<div class="bub me">${esc(q)}</div><div class="bub ai muted">🤖 諗緊…（大約 5–20 秒）</div>`); const box = $('#modalBox'); if (box) box.scrollTop = box.scrollHeight; }
+    UI.aiQ = q; UI.aiBusy = true; UI.aiErr = ''; aiModal();
     try {
       const r = await aiAsk(q);
       const e = { id: uid(), at: Date.now(), upd: Date.now(), date: today(), q, reply: r.reply, plan: r.plan, model: r.model, used: false };
       const logged = aiApplyLog(r.log); if (logged.length) e.logged = logged;
-      (S.aiLog = S.aiLog || []).push(e); UI.aiQ = ''; save(); render(); aiModal();
-    } catch (err) { aiModal(); toast('AI 出錯：' + String(err.message || err).slice(0, 120)); }
+      (S.aiLog = S.aiLog || []).push(e); UI.aiQ = ''; save(); render();
+    } catch (err) { UI.aiErr = String(err.message || err).slice(0, 240); }
+    finally { UI.aiBusy = false; if ($('#aiChat')) aiModal(); }
   },
   aiUse(el) {
     const e = (S.aiLog || []).find(a => a.id === el.dataset.id); if (!e || !e.plan) return;
