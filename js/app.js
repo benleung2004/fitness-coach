@@ -97,6 +97,7 @@ function mergeData(R) {
       protein: pickF('protein', x => x.protein || 0, () => Math.max(l.protein || 0, r.protein || 0)),
       steps: pickF('steps', x => x.steps ?? null, () => maxN(l.steps, r.steps)), sleepH: pickF('sleepH', x => x.sleepH ?? null, () => l.sleepH ?? r.sleepH ?? null),
       checkin: useR ? r.checkin : l.checkin, rec: useR ? r.rec : (l.rec ?? r.rec) };
+    if (l.nightWater || r.nightWater) S.days[d].nightWater = byId(l.nightWater, r.nightWater);
     if (Object.keys(u).length) S.days[d].u = u;
     const qk = pickF('qk', x => x.qk, () => l.qk || r.qk); if (qk) S.days[d].qk = qk;
     const restR = (r.restUpd || 0) > (l.restUpd || 0) ? r : l;
@@ -1773,6 +1774,7 @@ function dayFacts(d) {
     `- 活動：${ac.length ? ac.map(a => `${ACT_KINDS[a.kind] || a.kind} ${a.minutes} 分鐘`).join('、') : NA}`,
     `- 飲食：${ml.length ? ml.map(m => `${MEAL_SLOTS[m.slot] || ''} ${m.note || (m.ai && m.ai.desc) || '（有相，但你睇唔到相；冇寫食咩）'}${m.ai && m.ai.protein != null ? `（蛋白質約 ${m.ai.protein}g）` : ''}`).join('；') : NA}`,
     `- 瞓覺：${x.sleepH != null ? x.sleepH + ' 小時' : NA}；飲水：${x.waterMl ? x.waterMl + 'ml' : NA}；步數：${x.steps != null ? x.steps : NA}`,
+    ...(x.nightWater?.length ? [`- 呢日開更嘅夜班飲水：${nightWaterTotal(d)} mL（獨立於日計）`] : []),
     `- 酸痛：${x.sore && Object.keys(x.sore.r || {}).length ? Object.keys(x.sore.r).map(k => SORE[k]).join('、') : NA}`].join('\n');
 }
 const AI_SYS = `你係用戶嘅健身教練，喺佢自己整嘅健身 App 入面回答。用繁體中文（香港口語），簡短、鼓勵，唔講「失敗」。
@@ -1783,6 +1785,7 @@ const AI_SYS = `你係用戶嘅健身教練，喺佢自己整嘅健身 App 入�
 你睇唔到相。「飲食」有寫食咩就係已經記低咗（有相都一樣，同一餐唔好當兩餐）；寫住「有相…冇寫食咩」就直接講你睇唔到相，叫用戶講食咗咩（Claude 檢討時會睇相）。
 如果建議今日唔去 gym，可以出帶氧／活動計劃（type "activity"，kind 只可以係 walk、cycle、hike、run、other）。
 用戶講咗佢食咗咩、做咗咩運動、飲水、瞓覺、步數或者體重（或者叫你記錄），就放入 "log"，App 會自動記入；冇就 "log":null。只記用戶講咗嘅嘢，唔好估；運動唔知幾多分鐘就唔好記，喺 reply 問返佢；「動作清單／今日」已經有嘅唔好重複記。冇放入 log 就唔好講「記低咗」。
+${USER === 'me' ? '用戶講夜班期間飲嘅水，只記 log.nightWater={date:開更日期,ml:毫升數,mode:"add"或"total"}。全更共飲用 total，單次新增用 add。相同水量唔好再放入 day。' : ''}
 飲品（水、茶、檸茶、奶、豆奶、湯，酒唔計）一定要計入飲水：用 day.waterAddMl 寫今次飲多咗幾多 ml（App 會自己加落今日總數）；用戶講今日總數先用 day.waterMl。冇講份量就按常見份量估（一支約 500ml、茶餐廳凍飲約 400ml、一杯／一罐約 330ml、一碗湯約 250ml），喺 reply 講係估。食物入面嘅飲品照樣記喺 meals，同時計入飲水。App 記唔到嘅（例如器材、左右力度）就話佢知 Claude 檢討時會睇到對話。
 出計劃前睇「今日」嘅 gym 紀錄：今日已經做咗嘅動作唔好再排。
 用戶最新講嘅嘢最重要：佢改咗計劃、時間或者想法（例如聽日唔去 gym），就跟佢重新諗，唔好照舊用「未來 7 日計劃」或者你之前講過嘅建議。reply 第一句直接答佢問嘅問題；今日對話講過嘅嘢（例如放工時間、伸展提醒、重量）唔好再重複。
@@ -1827,6 +1830,11 @@ function aiApplyLog(L) {
     const e = actEstimate(n); if (e.kmh) n.kmh = e.kmh; if (e.kcal) n.kcal = e.kcal;
     S.activities.push(n); done.push(`${ACT_KINDS[a.kind]} ${minutes} 分鐘`);
   });
+  const nw = USER === 'me' && L.nightWater;
+  if (nw && ['add', 'total'].includes(nw.mode) && Number.isSafeInteger(nw.ml) && nw.ml >= 0 && nw.date === okD(nw.date)) {
+    if (nw.mode !== 'total' || nightWaterTotal(nw.date) !== nw.ml) recordNightWater(nw.date, nw.ml, nw.mode);
+    done.push(`夜班 ${nw.date} 共 ${nightWaterTotal(nw.date)} mL`);
+  }
   const D = L.day && typeof L.day === 'object' ? L.day : null;
   if (D) {
     const date = okD(D.date), x = day(date), w = Math.round(Number(D.waterMl)), sl = Number(D.sleepH), st = Math.round(Number(D.steps));
@@ -2508,6 +2516,30 @@ function syncProtein(d, down) {
   const v = down ? Math.min(x.protein || 0, n) : Math.max(x.protein || 0, n);
   if (v !== (x.protein || 0)) { x.protein = v; touch(x, 'protein'); }
 }
+// 夜班跟開更日期。每筆獨立保留，跨裝置合併時同一筆只計一次。
+function nightWaterDate(now = new Date()) {
+  const hk = new Date(now.getTime() + 8 * 3600000);
+  const calendar = hk.toISOString().slice(0, 10);
+  const start = toMin(shiftTimes().night?.start || '23:00');
+  return hk.getUTCHours() * 60 + hk.getUTCMinutes() < start ? addDays(calendar, -1) : calendar;
+}
+function nightWaterTotal(d) {
+  return [...(S.days[d]?.nightWater || [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .reduce((total, e) => e.mode === 'total' ? e.ml : total + e.ml, 0);
+}
+function recordNightWater(d, ml, mode) {
+  const x = day(d);
+  (x.nightWater = x.nightWater || []).push({ id: uid(), at: Date.now(), ml, mode });
+}
+function nightWaterCard() {
+  const d = UI.nightDate || nightWaterDate();
+  return `<div class="card"><h2>🌙 夜班飲水</h2>
+    <label class="f">開更日期<input type="date" id="nightDate" value="${esc(d)}"></label>
+    <p>呢更共 <b>${nightWaterTotal(d)} mL</b> · 跨凌晨 4 點繼續計，獨立於每日飲水。</p>
+    <label class="f">水量（mL）<input id="nightMl" type="number" min="0" step="1" inputmode="numeric" placeholder="例如 250"></label>
+    <div class="grid2"><button class="btn" data-act="nightWater" data-mode="add">加今次飲水</button>
+    <button class="btn ghost" data-act="nightWater" data-mode="total">設定全更總量</button></div></div>`;
+}
 function vFood() {
   const x = day();
   const tgt = waterTarget();
@@ -2536,6 +2568,7 @@ function vFood() {
     ${tgt > C.targets.waterMl ? '<p class="small muted">今日有運動，目標多咗 0.5L。</p>' : ''}
     <div class="grid3"><button class="btn ghost" data-act="water" data-ml="-250">−250</button><button class="btn" data-act="water" data-ml="250">+250ml</button><button class="btn" data-act="water" data-ml="500">+500ml</button></div>
   </div>
+  ${USER === 'me' ? nightWaterCard() : ''}
   <div class="card"><h2>🍳 蛋白質（每餐一份）</h2>
     <p class="small muted">每餐一份掌心大：蛋、肉、魚、豆腐、奶都得。</p>
     <div class="grid3">${[1, 2, 3].map(n => `<button class="check ${x.protein >= n ? 'on' : ''}" data-act="protein" data-n="${n}"><span class="ic">${['🌅', '☀️', '🌙'][n - 1]}</span>${['第 1 餐', '第 2 餐', '第 3 餐'][n - 1]}</button>`).join('')}</div>
@@ -2838,6 +2871,11 @@ const actions = {
   },
   water2L() { const x = day(); x.waterMl = Math.max(x.waterMl, 2000); touch(x, 'waterMl'); save(); render(); toast('💧 已記錄 2L'); },
   slept7() { const x = day(); x.sleepH = 7; touch(x, 'sleepH'); save(); render(); toast('😴 已記錄 7 小時'); },
+  nightWater(el) {
+    const d = $('#nightDate').value, input = $('#nightMl'), ml = input.valueAsNumber, mode = el.dataset.mode;
+    if (!d || !Number.isSafeInteger(ml) || ml < 0 || (!ml && mode === 'add')) { toast('請填開更日期同有效水量'); return; }
+    UI.nightDate = d; recordNightWater(d, ml, mode); save(); render();
+  },
   water(el) { const x = day(); x.waterMl = Math.max(0, x.waterMl + Number(el.dataset.ml)); touch(x, 'waterMl'); save(); render(); },
   protein(el) { const x = day(); const n = Number(el.dataset.n); x.protein = x.protein === n ? n - 1 : n; touch(x, 'protein'); save(); render(); },
   applyInsight(el) { applyInsight(el.dataset.id); render(); toast('已調整計劃，可以喺設定還原'); },
@@ -3166,6 +3204,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.set) { setField(t); return; }
   if (t.dataset.together && S.active) { S.active.together = t.checked; save(); return; }
+  if (t.id === 'nightDate') { UI.nightDate = t.value || nightWaterDate(); render(); return; }
   if (t.id === 'aInt') { t.dataset.touched = '1'; actEstUpdate(); return; }
   if (t.id === 'aKind') { actEstUpdate(); return; }
   if (t.dataset.alt != null) { S.active.items[t.dataset.alt].altUsed = t.checked; save(); return; }
