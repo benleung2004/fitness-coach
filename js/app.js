@@ -5,7 +5,7 @@ const C = window.CONFIG;
 const USER = C.user || 'me';
 const SFX = USER === 'me' ? '' : '_' + USER;   // 唔同人用唔同儲存位，同一部手機開兩個頁面都唔會撈亂
 const KEY = 'fc_v1' + SFX;
-const GYM_TYPES = ['gymA', 'gymB', 'd1', 'd2', 'd3'];
+const GYM_TYPES = ['gymA', 'gymB', 'd1', 'd2', 'd3', ...(C.rotation || [])];
 
 // ---------- 小工具 ----------
 const pad = n => String(n).padStart(2, '0');
@@ -344,15 +344,31 @@ const gymWorkouts = () => S.workouts.filter(w => GYM_TYPES.includes(w.type)).sor
 const lastGym = () => { const g = gymWorkouts(); return g[g.length - 1] || null; };
 // 未有 gym 會籍：屋企徒手肌力當做 gym 日計
 const noGym = () => !!S.profile.noGym;
-const strengthWorkouts = () => S.workouts.filter(w => GYM_TYPES.includes(w.type) || (noGym() && w.type === 'home')).sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
+const countsStrength = w => GYM_TYPES.includes(w.type) || ((C.rotation || noGym()) && w.type === 'home');
+const strengthWorkouts = () => S.workouts.filter(countsStrength).sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 function phase() {
   if (S.profile.phaseOverride === '1') return 1;
   if (S.profile.phaseOverride === '2') return 2;
   const weeks = Math.floor(diffDays(S.profile.startDate, today()) / 7);
-  return (weeks >= C.rules.phase2MinWeeks && gymWorkouts().length >= C.rules.phase2MinGymSessions) ? 2 : 1;
+  return (weeks >= C.rules.phase2MinWeeks && (C.rotation ? strengthWorkouts() : gymWorkouts()).length >= C.rules.phase2MinGymSessions) ? 2 : 1;
 }
 const weekNo = () => Math.max(1, Math.floor(diffDays(S.profile.startDate, today()) / 7) + 1);
+// 舊 AI 課表嘅標籤可能同內容唔一致。按已完成動作配對，平手跟原定輪次。
+function matchTemplate(keys, preferred) {
+  const done = new Set(keys);
+  const score = t => C.workouts[t].exercises.filter(s => done.has(s.key) || done.has(s.home)).length;
+  return [preferred, ...C.rotation].filter(t => C.rotation.includes(t)).sort((a, b) => score(b) - score(a))[0];
+}
 function nextTemplate() {
+  if (C.rotation) {
+    for (const w of strengthWorkouts().reverse()) {
+      const keys = (w.exercises || []).filter(e => e.sets.some(s => s.done)).map(e => e.key);
+      if (!keys.length && !w.quick) continue;
+      const previous = w.template || (C.rotation.includes(w.type) ? w.type : matchTemplate(keys));
+      return C.rotation[(C.rotation.indexOf(previous) + 1) % C.rotation.length];
+    }
+    return C.rotation[0];
+  }
   const rot = C.phases[phase()].rotation;
   const last = lastGym();
   if (!last || !rot.includes(last.type)) return rot[0];
@@ -404,7 +420,7 @@ function weekStats(ws) {
   const weights = S.body.filter(b => inW(b.date) && b.weight != null).map(b => b.weight);
   return {
     weekStart: ws,
-    gym: S.workouts.filter(w => inW(w.date) && (GYM_TYPES.includes(w.type) || (noGym() && w.type === 'home'))).length,
+    gym: S.workouts.filter(w => inW(w.date) && countsStrength(w)).length,
     home: S.workouts.filter(w => inW(w.date) && w.type === 'home').length,
     cardio: sum(acts.map(cardioCredit)),
     light: sum(acts.filter(a => a.intensity === 'light').map(a => a.minutes)),
@@ -1011,9 +1027,12 @@ function recommend(ci) {
     if (ci.pref === 'home' || wx.outdoorBad) return { kind: 'home', icon: '🏠', title: '屋企 10 分鐘', summary: '屋企循環做 2 輪就得。', why: why.concat('時間得 15 分鐘'), extra, minimum: '最低版本：做 1 輪。' };
     return cardio('walk', 15, '時間得 15 分鐘，行一圈都有用');
   }
-  if (gymYesterday && ci.pref !== 'home') return cardio(ci.pref === 'cycle' ? 'cycle' : 'walk', Math.min(ci.time, 45), '琴日先做完 gym，今日畀肌肉恢復');
+  if (gymYesterday && (C.rotation || ci.pref !== 'home')) return cardio(ci.pref === 'cycle' ? 'cycle' : 'walk', Math.min(ci.time, 45), '琴日先做完 gym，今日畀肌肉恢復');
   if (ci.pref === 'walk') return cardio('walk', Math.min(ci.time, 45), '你今日想行路');
   if (ci.pref === 'cycle') return cardio('cycle', Math.min(ci.time, 45), '你今日想踩單車');
+  if (ci.pref === 'home' && C.rotation && homeGym()?.eq.dumbbells && !noGym()) {
+    return { ...gym('今日揀咗屋企訓練', ci.time <= 30), homeOnly: true, icon: '🏠', extra };
+  }
   if (ci.pref === 'home') return { kind: 'home', icon: '🏠', title: C.homeCircuit.name, summary: C.homeCircuit.note, why: why.concat('你今日想喺屋企做'), extra, minimum: '最低版本：做 1 輪。' };
   if (ci.pref === 'sport') {
     if (S.profile.gfMode) return { kind: 'cardio', cardioKind: 'hike', minutes: Math.min(ci.time, 60), icon: '👫', title: `同${C.partner.name}一齊郁`, summary: '可以一齊行山（例如大埔滘自然護理區）、沿海濱行或者一齊去 gym。', why: why.concat('一齊做運動模式開咗'), extra, minimum };
@@ -1150,16 +1169,19 @@ function vRec(rec) {
   if (rec.kind === 'gym') {
     const pain = (day().checkin || {}).pain;
     let list = C.workouts[rec.template].exercises.filter(s => !adj().skip[s.key]);
-    if (rec.mode === 'short') list = list.slice(0, 4);
-    body = `${gymBar()}${splitBox(rec.mode)}<ul class="clean">${(rec.mode === 'commute' ? planItems(list, pain) : placedItems(list, pain)).map(({ s, key, from, gymFrom, place }) => {
+    if (rec.mode === 'short' || rec.mode === 'commute') list = list.slice(0, 4);
+    const rows = rec.mode === 'commute' ? planItems(list, pain) : placedItems(list, pain, rec.homeOnly ? 100 : splitPct());
+    body = `${rec.homeOnly ? '<b>🏠 全部喺屋企</b>' : gymBar() + splitBox(rec.mode)}<ul class="clean">${rows.map(({ s, key, from, gymFrom, place }) => {
       if (!key) return `<li class="muted"><s>${esc(C.exercises[gymFrom || s.key].name)}</s>（${gymFrom ? '冇機' : '今日'}略過）</li>`;
       const sets = setsFor(s, rec.template, rec.mode);
       const rp = repsOf(s, key);
       return `<li>${exLink(key, esc(C.exercises[key].name))} <span class="muted">${sets} × ${rp[0]}–${rp[1]}${C.exercises[key].unit === 'sec' ? ' 秒' : ''}</span>${from ? ' <span class="chip warn">替代</span>' : ''}${gymFromChip(gymFrom)}${placeChip(place)}</li>`;
     }).join('')}</ul>
-    ${(() => { const c = gymCardio(rec.mode); const mins = gymMinutes(list.filter(s => resolveEx(s.key, pain).key).map(s => ({ key: s.key, n: setsFor(s, rec.template, rec.mode) })), c);
+    ${(() => { const home = rows.some(it => it.place === 'home');
+      const c = home ? null : gymCardio(rec.mode); const mins = gymMinutes(list.filter(s => resolveEx(s.key, pain).key).map(s => ({ key: s.key, n: setsFor(s, rec.template, rec.mode) })), c);
+      if (home) return `<p class="small">預計約 ${mins} 分鐘，另計路程。跟地點順序做，最後先完成訓練。</p>`;
       return `<p class="small">🔥 熱身 ${C.gymExtras.warmup.minutes} 分鐘 → 🏋️ 器械 → 🏃 ${esc(c.title)}</p><p class="small muted">預計大約 ${mins} 分鐘</p>`; })()}
-    <button class="btn block" data-act="startGym" data-t="${rec.template}" data-mode="${rec.mode}">開始訓練</button>${commuteGymBtn(rec)}`;
+    <button class="btn block" data-act="startGym" data-t="${rec.template}" data-mode="${rec.mode}" data-home="${!!rec.homeOnly}">開始訓練</button>${rec.homeOnly ? '' : commuteGymBtn(rec)}`;
   } else if (rec.kind === 'cardio') {
     body = `<button class="btn block" data-act="logAct" data-kind="${rec.cardioKind}" data-min="${rec.minutes}">做完，記錄 ${rec.minutes} 分鐘</button>${commuteGymBtn(rec)}`;
   } else if (rec.kind === 'recovery') {
@@ -1372,18 +1394,20 @@ function progressLine(label, v, target, unit) {
 function vTrain() {
   if (S.active) return S.active.guided ? vGuided() : vSession();
   const ph = phase();
-  const gymN = gymWorkouts().length;
+  const gymN = C.rotation ? strengthWorkouts().length : gymWorkouts().length;
   const next = nextTemplate();
   const p2 = ph === 1 ? `<p class="small muted">升第 2 階段條件：開始滿 ${C.rules.phase2MinWeeks} 週（而家第 ${weekNo()} 週）＋ 完成 ${C.rules.phase2MinGymSessions} 次 gym（而家 ${gymN} 次）。冇時限，慢慢嚟。</p>` : '';
   const tmplCard = k => {
     const w = C.workouts[k];
     return `<div class="card">
       <div class="row between"><h2>${esc(w.name)}</h2>${k === next ? '<span class="chip ok">下一個</span>' : ''}</div>
-      <ul class="clean small">${planItems(w.exercises).map(({ s, key, gymFrom }) => { const g = { key, gymFrom }; return !g.key ? `<li class="muted"><s>${esc(C.exercises[s.key].name)}</s>（呢間 gym 冇機）</li>` : `<li>${exLink(g.key, esc(C.exercises[g.key].name))}${gymFromChip(g.gymFrom)} <span class="muted">${ph === 1 && w.phase === 2 ? 2 : s.sets} × ${repsOf(s, g.key)[0]}–${repsOf(s, g.key)[1]}${C.exercises[g.key].unit === 'sec' ? ' 秒' : ''}</span></li>`; }).join('')}</ul>
+      <ul class="clean small">${placedItems(w.exercises.filter(s => !adj().skip[s.key]), day().checkin?.pain).map(({ s, key, gymFrom, place }) => { const g = { key, gymFrom }; return !g.key ? `<li class="muted"><s>${esc(C.exercises[s.key].name)}</s>（呢間 gym 冇機）</li>` : `<li>${exLink(g.key, esc(C.exercises[g.key].name))}${gymFromChip(g.gymFrom)}${placeChip(place)} <span class="muted">${ph === 1 && w.phase === 2 ? 2 : s.sets} × ${repsOf(s, g.key)[0]}–${repsOf(s, g.key)[1]}${C.exercises[g.key].unit === 'sec' ? ' 秒' : ''}</span></li>`; }).join('')}</ul>
       <button class="btn block ${k === next ? '' : 'ghost'}" data-act="startGym" data-t="${k}" data-mode="normal">開始 ${esc(w.name)}</button>
     </div>`;
   };
   const other = ph === 1 ? ['d1', 'd2', 'd3'] : ['gymA', 'gymB'];
+  const rotation = C.phases[ph].rotation;
+  const order = C.rotation ? rotation.slice(rotation.indexOf(next)).concat(rotation.slice(0, rotation.indexOf(next))) : rotation;
   const hist = S.workouts.slice().sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 12);
   return `<div class="card hero">
       ${gymBar()}
@@ -1393,20 +1417,22 @@ function vTrain() {
       ${weightGuideHtml(false)}
       <button class="btn sm ghost block" data-tab="library" style="margin-top:8px">📖 動作圖鑑（示範、步驟、常見錯誤）</button>
     </div>
-    ${C.phases[ph].rotation.map(tmplCard).join('')}
-    <details class="card"><summary>睇${ph === 1 ? '第 2 階段' : '第 1 階段'}嘅訓練日</summary>${other.map(k => `<p><b>${esc(C.workouts[k].name)}</b>：${C.workouts[k].exercises.map(s => esc(C.exercises[s.key].name)).join('、')}</p>`).join('')}</details>
+    ${C.rotation ? splitBox('normal') : ''}
+    ${order.map(tmplCard).join('')}
+    ${C.rotation ? '' : `<details class="card"><summary>睇${ph === 1 ? '第 2 階段' : '第 1 階段'}嘅訓練日</summary>${other.map(k => `<p><b>${esc(C.workouts[k].name)}</b>：${C.workouts[k].exercises.map(s => esc(C.exercises[s.key].name)).join('、')}</p>`).join('')}</details>`}
     <div class="card"><h2>訓練紀錄</h2>
       ${hist.length ? hist.map(w => `<div class="list-item"><div><b>${fmtDate(w.date)}</b> ${esc(workoutName(w))}${w.together ? ' 👫' : ''}<div class="small muted">${w.quick ? '快速記錄' : `${(w.exercises || []).filter(e => e.sets.some(s => s.done)).length} 個動作`}${w.minutes ? ` · ${w.minutes} 分鐘` : ''}${w.note ? ' · ' + esc(w.note) : ''}</div></div>
         <button class="btn sm ghost" data-act="delWorkout" data-id="${w.id}">刪除</button></div>`).join('') : '<p class="muted">未有紀錄。第一次永遠最難，做完就係贏咗。</p>'}
     </div>`;
 }
-const workoutName = w => (C.workouts[w.type] ? C.workouts[w.type].name : { home: '屋企循環', recovery: '恢復' }[w.type] || w.type) + (w.mode === 'return' ? '（回歸）' : w.mode === 'short' ? '（精簡）' : w.mode === 'commute' ? '（踩返屋企＋精簡）' : '');
+const workoutName = w => (w.template && w.type === 'home' ? C.workouts[w.template].name + '（屋企）' : C.workouts[w.type] ? C.workouts[w.type].name : { home: '屋企循環', recovery: '恢復' }[w.type] || w.type) + (w.mode === 'return' ? '（回歸）' : w.mode === 'short' ? '（精簡）' : w.mode === 'commute' ? '（踩返屋企＋精簡）' : '');
 
 // 組數：基本跟計劃；有 60 分鐘又唔攰嘅日子，複合動作加 1 組（第 1 階段最多 3 組，第 2 階段最多 4 組）
 function setsFor(s, t, mode, ci) {
   const ph = phase();
   let n = (ph === 1 && C.workouts[t].phase === 2) ? 2 : s.sets;
   if (mode === 'return') return Math.max(1, n - 1);
+  if (C.rotation?.includes(t)) return n;
   ci = ci || day().checkin || {};
   if (mode === 'normal' && ci.time >= 60 && ci.energy !== 'low' && C.exercises[s.key].type === 'compound') n = Math.min(n + 1, ph === 1 ? 3 : 4);
   return n;
@@ -1427,15 +1453,15 @@ function gymMinutes(list, cardio) {
   return Math.round((C.gymExtras.warmup.minutes + setsMin + (cardio ? cardio.minutes : 0) + list.length) / 5) * 5;
 }
 
-function startGym(t, mode) {
+function startGym(t, mode, location = splitPct()) {
   const pain = (day().checkin || {}).pain || 'none';
   const ph = phase();
   const A = adj();
   let list = C.workouts[t].exercises.filter(s => !A.skip[s.key]);
   if (mode === 'short' || mode === 'commute') list = list.slice(0, 4);
   const items = [];
-  const pct = mode === 'commute' ? 0 : splitPct();
-  (pct ? placedItems(list, pain, pct) : planItems(list, pain)).forEach(({ s, key, from, gymFrom, place }) => {
+  const pct = mode === 'commute' ? 0 : location;
+  (mode === 'commute' ? planItems(list, pain) : placedItems(list, pain, pct)).forEach(({ s, key, from, gymFrom, place }) => {
     if (!key) return;
     const r = { key, from }, g = { gymFrom };
     const sets = setsFor(s, t, mode);
@@ -1447,8 +1473,10 @@ function startGym(t, mode) {
     items.push({ slot: s.key, key: r.key, subFrom: r.from || null, gymFrom: g.gymFrom || null, place: place || undefined, altUsed: false, reps, slotReps: s.reps, note: '',
                  sets: Array.from({ length: sets }, () => ({ w: w ?? '', r: '', rpe: '', done: false })) });
   });
-  S.active = { id: uid(), type: t, mode, date: today(), startedAt: Date.now(), items, pain, gym: (curGym() || {}).name || '', split: pct ? { pct, home: homeGym().name } : undefined,
-               warm: mode === 'commute' ? null : { done: false }, cardio: mode === 'commute' ? null : Object.assign({ done: false }, gymCardio(mode)) };
+  if (!items.length) { toast('呢個組合冇合適動作，請檢查器材或地點'); return; }
+  const homeOnly = items.every(it => it.place === 'home');
+  S.active = { id: uid(), template: C.rotation?.includes(t) ? t : undefined, type: homeOnly && C.rotation ? 'home' : t, mode, date: today(), startedAt: Date.now(), items, pain, gym: homeOnly ? homeGym()?.name : (curGym() || {}).name || '', split: pct ? { pct, home: homeGym().name } : undefined,
+               warm: mode === 'commute' ? null : { done: false }, cardio: mode === 'commute' || items.some(it => it.place === 'home') ? null : Object.assign({ done: false }, gymCardio(mode)) };
   save(); UI.tab = 'train'; render(); window.scrollTo(0, 0);
 }
 
@@ -1457,7 +1485,7 @@ function vSession() {
   const ph = phase();
     const mins = Math.round((Date.now() - a.startedAt) / 60000);
   return `<div class="card hero">
-    <div class="big">${esc(workoutName({ type: a.type, mode: a.mode }))}</div>
+    <div class="big">${esc(workoutName(a))}</div>
     ${a.gym ? `<p class="small">🏢 ${esc(a.gym)}</p>` : ''}<p class="small">目標 RPE ${a.mode === 'return' ? 6 : C.phases[ph].rpe}${ph === 1 ? '（頭 4 週唔好做到力竭）' : ''} · 已經 ${mins} 分鐘</p>
     <p class="small muted">每組做完撳 ✓，會自動開始休息計時。RPE 10 = 一下都做唔到；7 = 仲有 3 下。</p>${rpeHelp}
     ${weightGuideHtml(!gymWorkouts().length)}
@@ -1471,11 +1499,12 @@ function vSession() {
     if (adj().deload[it.key]) prog.text = '🔧 教練調整：今次減 10% 重量，專心做足次數同姿勢，之後再慢慢加返。';
     const unit = ex.unit === 'sec' ? '秒' : '下';
     const wPlaceholder = ex.unit === 'kg' ? 'kg' : '—';
-    return `<div class="ex">
+    const boundary = it.place === 'home' && a.items[i - 1]?.place === 'gym';
+    return `${boundary ? '<h2>🏠 返屋企繼續</h2><p>保留今次訓練，返到屋企先做以下動作。兩邊做完先撳完成。</p>' : ''}<div class="ex">
       <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><button class="thumbbtn" data-act="exInfo" data-k="${it.key}" aria-label="睇示範">${animHtml(it.key, 'sm')}</button>
         <div class="grow"><div class="ex-name">${exLink(it.key, esc(ex.name))}</div>${it.subFrom ? '<span class="chip warn">因痛替代</span>' : ''}${gymFromChip(it.gymFrom)}${placeChip(it.place)}
       <div class="small muted">${it.sets.length} 組 × ${it.reps[0]}–${it.reps[1]} ${unit} · 休息 ${esc(ex.rest)}</div>${musclesOf(it.key) ? `<div class="small">💪 練：${esc(musclesOf(it.key))}</div>` : ''}<button class="btn sm ghost" style="margin-top:4px" data-act="muscleMap" data-i="${i}">${it.sets.some(x => x.done) ? '🧍 睇練邊度' : '🔄 換動作／睇練邊度'}</button></div></div>
-      ${C.workouts[a.type].exercises.find(s => s.key === it.slot && s.note) ? `<div class="small muted">${esc(C.workouts[a.type].exercises.find(s => s.key === it.slot).note)}</div>` : ''}
+      ${C.workouts[a.template || a.type]?.exercises.find(s => s.key === it.slot && s.note) ? `<div class="small muted">${esc(C.workouts[a.template || a.type]?.exercises.find(s => s.key === it.slot).note)}</div>` : ''}
       <div class="sug">${esc(prog.text)}${warmupText(it.key, prog.w) ? '<br>' + esc(warmupText(it.key, prog.w)) : ''}</div>
       <details><summary>姿勢提示／冇器材點算</summary><p class="small">✅ ${esc(ex.cue)}</p><p class="small">🔁 替代：${esc(ex.sub)}</p>
         <label class="row small"><input type="checkbox" data-alt="${i}" ${it.altUsed ? 'checked' : ''}> 今次用咗替代動作（唔計入加重建議）</label></details>
@@ -1512,7 +1541,7 @@ function bikeCard(a) {
 }
 function warmCard(a) {
   if (!a.warm) return '';
-  const home = a.type === 'home';
+  const home = a.type === 'home' || a.items.every(it => it.place === 'home');
   return `<div class="card ${a.warm.done ? '' : 'hero'}"><div class="row between"><h2>🔥 熱身 ${home ? 5 : C.gymExtras.warmup.minutes} 分鐘</h2>${a.warm.done ? '<span class="chip ok">✓ 完成</span>' : ''}</div>
     ${home ? '<p class="small">屋企原地踏步、活動肩膊同髖關節，再用徒手或輕重量試第一個動作。</p>' : `${a.warm.done ? '' : `<div class="opts">${choicesFor(C.gymExtras.warmupChoices).map(([k, v]) => `<button class="opt ${a.warm.choice === k ? 'on' : ''}" data-act="warmPick" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>`}
     <p class="small">${a.warm.choice ? esc(C.gymExtras.warmupChoices[a.warm.choice].text) + ' → 第一部機用好輕重量做 1 組 × 12 先。' : esc(C.gymExtras.warmup.text)}</p>${exLink(a.warm.choice === 'walk' ? 'treadmill' : 'bike', a.warm.choice === 'walk' ? '跑步機點用' : '單車點用')}`}
@@ -1577,16 +1606,44 @@ function dbCap(k, g, w) {
   return ws.filter(x => x <= w).pop() ?? ws[0];
 }
 // ---------- 🏢＋🏠 gym／屋企時間分配：gym 做器械，屋企用啞鈴／徒手做埋其餘 ----------
-const SPLITS = [[0, '🏢 全部喺 gym'], [25, 'gym 為主＋屋企少少'], [50, 'gym 一半＋屋企一半'], [75, '屋企為主＋gym 少少'], [100, '🏠 全部喺屋企']];
+const SPLITS = [...(C.rotation ? [[-2, '器械喺 gym，啞鈴同墊上動作返屋企']] : []), [0, '🏢 全部喺 gym'], [25, 'gym 為主＋屋企少少'], [50, 'gym 一半＋屋企一半'], [75, '屋企為主＋gym 少少'], [100, '🏠 全部喺屋企']];
 const homeGym = () => { const h = (S.split || {}).homeId; return h ? (S.gyms || []).find(g => g.id === h) || null : null; };
 const splitOn = () => { const h = homeGym(), g = curGym(); return !!(h && g && h.id !== g.id); };
-const splitPct = () => splitOn() ? ((S.split || {}).pct || 0) : 0;
-const splitLabel = (pct, t) => { const l = (SPLITS.find(x => x[0] === pct) || SPLITS[0])[1]; if (!t || pct === 0 || pct === 100) return l;
+const splitPct = () => splitOn() ? (C.rotation && !S.split.chosen ? -2 : (S.split.pct || 0)) : 0;
+const splitLabel = (pct, t) => { const l = (SPLITS.find(x => x[0] === pct) || SPLITS[0])[1]; if (!t || pct <= 0 || pct === 100) return l;
   const h = Math.round(t * pct / 100 / 5) * 5; return `${l}（gym ${t - h}＋屋企 ${h} 分）`; };
 const placeChip = p => p === 'home' ? ' <span class="chip ok">🏠 屋企</span>' : p === 'gym' ? ' <span class="chip">🏢 gym</span>' : '';
 // 每個動作決定喺邊度做：做唔到嘅自動去另一邊；其餘按比例分，屋企優先做單關節／核心同唔使換動作嗰啲
+function equipmentOrder(items) {
+  return items.sort((a, b) => Number(a.place === 'home') - Number(b.place === 'home'));
+}
+function prefersHome(key) {
+  return usesDb(key) || C.exercises[key]?.type === 'core' && !C.exerciseEquip[key];
+}
 function placedItems(list, pain, pct = splitPct()) {
   const g = curGym(), h = homeGym();
+  const allHome = pct === 100 || (h && g?.id === h.id);
+  if (C.rotation && (pct === -2 || allHome)) {
+    const used = new Set();
+    const rows = list.map(s => {
+      const candidates = allHome ? [s.home || s.key] : [...new Set([s.key, s.home].filter(Boolean))];
+      for (const candidate of candidates) {
+        const resolved = resolveEx(candidate, pain);
+        if (!resolved.key) continue;
+        const home = allHome || prefersHome(resolved.key);
+        const room = home ? h : g;
+        const options = [resolved.key, ...swapOptions(resolved.key, room), ...swapOptions(resolved.key, room, true)];
+        const key = options.find(k => !used.has(k) && !adj().skip[k] && gymHas(k, room) &&
+          !C.exercises[k].avoid.includes(pain) && (allHome || prefersHome(k) === home) &&
+          (k === resolved.key || candidates.length === 1 || candidate === candidates.at(-1)));
+        if (!key) continue;
+        used.add(key);
+        return { s, key, from: resolved.from, place: home ? 'home' : 'gym' };
+      }
+      return { s, key: null };
+    });
+    return equipmentOrder(rows);
+  }
   const base = planItems(list, pain, g).map(x => Object.assign({ place: pct ? 'gym' : undefined }, x));
   if (!pct || !splitOn()) return base;
   const hm = planItems(list, pain, h);
@@ -1674,9 +1731,9 @@ function aiPrompt(full) {
   const g = curGym(), ph = phase(), rot = C.phases[ph].rotation;
   const has = g ? Object.keys(C.equipment).filter(k => g.eq[k]).map(k => C.equipment[k].name) : [];
   const not = g ? Object.keys(C.equipment).filter(k => !g.eq[k]).map(k => C.equipment[k].name) : [];
-  const plan = rot.map(t => { const w = C.workouts[t]; return `- ${w.name}：` + planItems(w.exercises).map(({ s, key }) => { const nm = C.exercises[s.key].name, rp = repsOf(s, key); const set = `${s.sets}×${rp[0]}–${rp[1]}`;
+  const plan = rot.map(t => { const w = C.workouts[t]; return `- ${w.name}：` + placedItems(w.exercises).map(({ s, key }) => { const nm = C.exercises[s.key].name, rp = repsOf(s, key); const set = `${setsFor(s, t, 'normal')}×${rp[0]}–${rp[1]}`;
     return key === s.key ? `${nm} ${set}` : key ? `${nm}（冇機 → App 換咗做 ${C.exercises[key].name}）${set}` : `${nm}（冇機，略過）`; }).join('；'); });
-  const keys = [...new Set(rot.flatMap(t => planItems(C.workouts[t].exercises).flatMap(x => [x.s.key, x.key])).filter(Boolean))];
+  const keys = [...new Set(rot.flatMap(t => placedItems(C.workouts[t].exercises).flatMap(x => [x.s.key, x.key])).filter(Boolean))];
   const lastW = keys.map(k => { const l = lastSetsFor(k); return l ? `- ${C.exercises[k].name}（${l.date}）：${l.sets.map(x => `${x.w != null && x.w !== '' ? x.w + 'kg' : ''}×${x.r ?? '?'}${x.rpe ? ' RPE' + x.rpe : ''}`).join('、')}` : null; }).filter(Boolean);
   const weeks = weeklySummaries(4).map(w => `- ${w.weekStart} 嗰週：gym ${w.gym} 次、帶氧 ${w.cardio} 分鐘${w.avgWeight ? `、平均體重 ${w.avgWeight}kg` : ''}`);
   const from = addDays(today(), -14);
@@ -1719,8 +1776,12 @@ function aiContext() {
   const stats = weekStats(week);
   const clock = new Date().toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false });
   const asked = recentChat().map(a => `- ${a.date} 用戶：${a.q}`);
+  const next = nextTemplate();
+  const schedule = C.rotation ? placedItems(C.workouts[next].exercises, ci?.pain, ci?.pref === 'home' && homeGym() ? 100 : splitPct()).filter(x => x.key)
+    .map(x => `${x.place || 'gym'} ${x.key} ${setsFor(x.s, next, 'normal')}組`).join('、') : '';
   return [base, '',
-    `香港時間 ${clock}，凌晨 4 點換訓練日。今週 ${week} 至 ${addDays(week, 6)}，已記錄 gym ${stats.gym} 次、屋企 ${stats.home} 次${noGym() ? '（屋企已計入 gym）' : ''}。最近七日同今週分開計。`,
+    schedule ? `下一課 ${C.workouts[next].name}：${schedule}。優先跟呢份輪替，同最近實際動作對照，避免連續重複成課。按用戶最新地點調整。分兩地時先 gym 器械同鋼索，後屋企啞鈴同墊上動作。鋼索側平舉用 cableSide。全屋企可用 ${C.workouts[next].exercises.map(s => s.home).join('、')}，核對器材。` : '',
+    `香港時間 ${clock}，凌晨 4 點換訓練日。今週 ${week} 至 ${addDays(week, 6)}，已記錄 gym ${stats.gym} 次、屋企 ${stats.home} 次${(C.rotation || noGym()) ? '（屋企已計入 gym）' : ''}。最近七日同今週分開計。`,
     `今日班表：${C.shifts[rosterShift(d)]?.name || '未知'}。用戶最新講嘅放假、地點、精神同時間優先。凌晨只係時間，唔可以推斷要返工。夜班水量可能同日計重疊，唔好相加。`,
     '## 今日', `- 日期 ${d}（星期${WD[pd(d).getDay()]}）`, ci ? `- 問答：班次 ${(C.shifts[ci.shift] || {}).name || ci.shift}、精神 ${ci.energy}、瞓 ${ci.sleepQ}、痛 ${PAIN[ci.pain] || ci.pain}、有 ${ci.time} 分鐘、想做 ${ci.pref}` : '- 今日未答問答',
     x.sleepH != null ? `- 尋晚瞓 ${x.sleepH} 小時` : '', x.sore && Object.keys(x.sore.r || {}).length ? `- 今日酸：${Object.keys(x.sore.r).map(k => SORE[k]).join('、')}` : '',
@@ -1820,6 +1881,12 @@ function aiParse(t, strict = false) {
         reps: r.length === 2 ? r : r.length === 1 ? [r[0], r[0]] : repsFor(it.key), note: String(it.note || '').slice(0, 200) };
     });
     if (items.length) plan = { type: 'gym', warmup: o.plan.warmup !== false, title: String(o.plan.title || 'AI 今日計劃').slice(0, 60), items, cardioMin: Math.min(40, Math.max(0, Math.round(Number(o.plan.cardioMin) || 0))) };
+  }
+  if (plan && strict && C.rotation && splitPct() === -2 && plan.items.some(it => it.place === 'gym')) {
+    for (const it of plan.items) {
+      if (prefersHome(it.key) && gymHas(it.key, homeGym())) it.place = 'home';
+    }
+    equipmentOrder(plan.items);
   }
   return { reply, log, plan };
 }
@@ -2003,14 +2070,16 @@ function aiModal() {
   const box = $('#modalBox'); if (box) box.scrollTop = box.scrollHeight;
 }
 function startAiPlan(e) {
-  const t = e.plan.items.every(it => it.place === 'home') ? 'home' : nextTemplate(), pain = (day().checkin || {}).pain || 'none';
+  let t = e.plan.items.every(it => it.place === 'home') ? 'home' : nextTemplate(), pain = (day().checkin || {}).pain || 'none';
   const items = e.plan.items.map(it => {
     const prog = progression(it.key, it.reps), w = dbCap(it.key, it.place === 'home' ? homeGym() : curGym(), prog.w);
     return { slot: it.key, key: it.key, subFrom: null, gymFrom: null, place: splitOn() || it.place === 'home' ? it.place : undefined, altUsed: false, reps: it.reps, slotReps: it.reps, note: it.note || '',
       sets: Array.from({ length: it.sets }, () => ({ w: w ?? '', r: '', rpe: '', done: false })) };
   });
+  const template = C.rotation ? matchTemplate(items.map(it => it.key), nextTemplate()) : undefined;
+  if (template && t !== 'home') t = template;
   const cardio = e.plan.cardioMin ? Object.assign({ done: false }, gymCardio('normal'), { minutes: e.plan.cardioMin }) : null;
-  S.active = { id: uid(), type: t, mode: 'normal', date: today(), startedAt: Date.now(), items, pain, gym: (curGym() || {}).name || '', ai: e.id,
+  S.active = { id: uid(), type: t, template, mode: 'normal', date: today(), startedAt: Date.now(), items, pain, gym: (curGym() || {}).name || '', ai: e.id,
     split: items.some(i => i.place === 'home') && homeGym() ? { pct: -1, home: homeGym().name } : undefined, warm: e.plan.warmup === false ? null : { done: false }, cardio, guided: true };
   e.used = true; e.upd = Date.now(); UI.gi = null;
   save(); closeModal(); UI.tab = 'train'; keepAwake(true); render(); window.scrollTo(0, 0);
@@ -2083,6 +2152,7 @@ function vGuided() {
     <div class="bar" style="margin:6px 0 12px"><i style="width:${total ? Math.round(100 * done / total) : 100}%"></i></div>
     ${animHtml(it.key, 'lg')}
     <div class="gname">${exLink(it.key, esc(ex.name))}</div>
+    ${it.place === 'home' && a.items[i - 1]?.place === 'gym' ? '<p>🏠 返屋企繼續，先輕鬆活動同試一組輕重量。</p>' : ''}
     ${it.subFrom ? '<span class="chip warn">因痛替代</span>' : ''}${placeChip(it.place)}
     <div class="row" style="flex-wrap:nowrap;gap:10px;align-items:center;margin:6px 0">
       <div class="body-pair mini" style="flex:0 0 120px">${bodySvg('front', exLv(it.key), false)}${bodySvg('back', exLv(it.key), false)}</div>
@@ -2131,7 +2201,7 @@ function finishGym() {
     if (n > 0 && n < 600) minutes = n;
   }
   S.workouts.push({ id: a.id, at: Date.now(), date: a.date, type: a.type, mode: a.mode, minutes, pain: a.pain, gym: a.gym || undefined,
-    split: a.split, ai: a.ai,
+    split: a.split, ai: a.ai, template: a.template,
     exercises: a.items.map(it => ({ key: it.key, slot: it.slot, subFrom: it.subFrom, gymFrom: it.gymFrom || undefined, place: it.place, skipped: it.skipped || undefined, altUsed: it.altUsed, note: it.note,
       sets: it.sets.map(s => ({ w: num(s.w), r: num(s.r), rpe: num(s.rpe), done: s.done })) })) });
   if (a.together) { const w = S.workouts.find(x => x.id === a.id); if (w) w.together = true; }
@@ -2505,8 +2575,12 @@ function animHtml(key, cls = '') {
 }
 const exLink = (key, text) => L.items[key] ? `<button class="exlink" data-act="exInfo" data-k="${key}">${text} <span class="i">ⓘ</span></button>` : text;
 function usedIn(key) {
-  return Object.entries(C.workouts).filter(([, w]) => w.exercises.some(s => s.key === key)).map(([, w]) => {
-    const s = w.exercises.find(x => x.key === key); return `${w.name}（${s.sets} × ${s.reps[0]}–${s.reps[1]}）`; })
+  return Object.entries(C.workouts).filter(([k]) => !C.rotation || C.rotation.includes(k)).flatMap(([, w]) => {
+    const s = w.exercises.find(x => x.key === key || x.home === key);
+    if (!s) return [];
+    const reps = repsOf(s, key);
+    return [`${w.name}（${s.sets} × ${reps[0]}–${reps[1]}）`];
+  })
     .concat(C.homeCircuit.keys.includes(key) ? [C.homeCircuit.name] : [], C.recovery.keys.includes(key) ? [C.recovery.name] : []);
 }
 function exModal(key) {
@@ -2535,7 +2609,7 @@ function exModal(key) {
 }
 function vLibrary() {
   const g = UI.libGroup || 'all';
-  const plan = new Set(C.phases[phase()].rotation.flatMap(t => C.workouts[t].exercises.map(s => s.key)));
+  const plan = new Set(C.phases[phase()].rotation.flatMap(t => C.workouts[t].exercises.flatMap(s => [s.key, s.home].filter(Boolean))));
   const entries = Object.entries(L.items).filter(([, it]) => g === 'all' || (g === 'plan' ? false : it.group === g) || (g === 'plan'));
   const list = g === 'plan' ? entries.filter(([k]) => plan.has(k)) : entries;
   return `<div class="card">
@@ -2995,7 +3069,7 @@ const actions = {
   },
   aiClearKey() { if (!confirm('喺呢部機刪除 AI key？')) return; try { localStorage.removeItem(AI_KEY); } catch (e) {} settingsModal(); toast('已刪除'); },
   setHome(el) { S.split = Object.assign({}, S.split || {}, { homeId: el.dataset.id || null, upd: Date.now() }); save(); render(); gymsModal(); toast(el.dataset.id ? '已設定屋企 🏠' : '已取消屋企'); },
-  splitPick(el) { S.split = Object.assign({}, S.split || {}, { pct: Number(el.dataset.v), upd: Date.now() }); UI.splitOpen = false; save(); render(); },
+  splitPick(el) { S.split = Object.assign({}, S.split || {}, { pct: Number(el.dataset.v), chosen: true, upd: Date.now() }); UI.splitOpen = false; save(); render(); },
   splitToggle() { UI.splitOpen = true; render(); },
   gymPick(el) { S.gymSel = { id: el.dataset.id, upd: Date.now() }; save(); render(); gymsModal(); toast('已轉 gym：' + curGym().name); },
   gymEdit(el) { UI.gymEdit = el.dataset.id; gymsModal(); },
@@ -3045,7 +3119,7 @@ const actions = {
   startGym(el) {
     closeModal();
     if (S.active && !confirm('有一個未完成嘅訓練，要放棄佢重新開始？')) { UI.tab = 'train'; render(); return; }
-    startGym(el.dataset.t, el.dataset.mode || 'normal');
+    startGym(el.dataset.t, el.dataset.mode || 'normal', el.dataset.home === 'true' ? 100 : splitPct());
   },
   doneSet(el) {
     const it = S.active.items[el.dataset.i], s = it.sets[el.dataset.j];

@@ -4,7 +4,7 @@
 // 改完記得將 sw.js 入面嘅 CACHE_VERSION 加 1，手機先會攞到新版。
 // =============================================================
 window.CONFIG = {
-  version: '1.31.1',
+  version: '1.32.0',
 
   // ---------- 每週 / 每日目標 ----------
   targets: {
@@ -462,4 +462,49 @@ if (window.FC_USER === 'her') (function (C) {
   reorder('gymB', ['dbShoulderPress', 'assistPullup', 'backExt', 'chestFly', 'legPress', 'dbRdl']);
   ['d1', 'd2', 'd3'].forEach(w => { const ex = C.workouts[w].exercises, h = Math.floor(ex.length / 2); reorder(w, ex.slice(h).concat(ex.slice(0, h)).map(e => e.key)); });
   C.milestones = C.milestones.filter(m => !/commute/i.test(m.id));
+})(window.CONFIG);
+
+// 主帳戶以同一輪替處理兩個地點。home 指全屋企版本嘅對應動作。
+if (window.FC_USER !== 'her') (function (C) {
+  C.exercises.inclinePress = { name: '上斜啞鈴臥推 Incline Dumbbell Press', type: 'compound', unit: 'kg', inc: 1, rest: '90–120 秒',
+    cue: '啞鈴放胸兩側，手腕對正手肘。', sub: '平凳啞鈴臥推', avoid: ["shoulder", "wrist"], painSub: {} };
+  C.exerciseEquip.inclinePress = ["dumbbells", "bench"];
+  C.sore.map.inclinePress = ["chest", "triceps", "shoulders"];
+  C.exercises.chestRow = { name: '胸托啞鈴划船 Chest Supported Row', type: 'compound', unit: 'kg', inc: 1, rest: '90–120 秒',
+    cue: '雙手自然垂低，手肘向後拉向腰側。', sub: '單手啞鈴划船', avoid: ["shoulder", "wrist"], painSub: {} };
+  C.exerciseEquip.chestRow = ["dumbbells", "bench"];
+  C.sore.map.chestRow = ["lats", "traps", "rearDelt", "biceps"];
+  C.exercises.preacher = { name: '單手牧師凳彎舉 Dumbbell Preacher Curl', type: 'isolation', unit: 'kg', inc: 1, rest: '60–90 秒',
+    cue: '屈手肘捲起，再慢慢伸直至舒服位置。', sub: '啞鈴彎舉', avoid: ["shoulder", "wrist"], painSub: {} };
+  C.exerciseEquip.preacher = ["dumbbells", "bench"];
+  C.sore.map.preacher = ["biceps", "forearm"];
+  C.exercises.cableSide = { name: '單手鋼索側平舉 Cable Lateral Raise', type: 'isolation', unit: 'kg', inc: 1, rest: '60–90 秒',
+    cue: '手肘微曲，向側抬至舒服高度，慢慢放低。', sub: '啞鈴側平舉', avoid: ["shoulder", "wrist"], painSub: {} };
+  C.exerciseEquip.cableSide = ["cable"];
+  C.sore.map.cableSide = ["shoulders"];
+  C.exercises.dbCalf = { name: '啞鈴提踭 Standing Dumbbell Calf Raise', type: 'isolation', unit: 'kg', inc: 1, rest: '60–90 秒',
+    cue: '慢慢抬高腳踭，頂端停一秒。', sub: '徒手提踭', avoid: ["knee"], painSub: {} };
+  C.exerciseEquip.dbCalf = ["dumbbells"];
+  C.sore.map.dbCalf = ["calves"];
+  const lift = (key, home, sets, reps = [10, 12]) => ({ key, home, sets, reps });
+  C.workouts.fullA = { name: 'A · 胸、背闊、腿', phase: 2, exercises: [
+    lift('legPress', 'gobletSquat', 3), lift('chestPress', 'dbBench', 3),
+    lift('latPulldown', 'dbRow', 3), lift('legCurl', 'dbRdl', 2),
+    lift('cableSide', 'latRaise', 2, [12, 15]), lift('abMachine', 'crunch', 2, [12, 15])
+  ] };
+  C.workouts.fullB = { name: 'B · 臀腿、肩膊、手臂', phase: 2, exercises: [
+    lift('dbRdl', 'dbRdl', 3), lift('row', 'chestRow', 3),
+    lift('inclinePress', 'inclinePress', 3), lift('dbShoulderPress', 'dbShoulderPress', 2),
+    lift('cableCurl', 'preacher', 2, [12, 15]), lift('pushdown', 'ohTriceps', 2, [12, 15]),
+    lift('deadBug', 'deadBug', 2, [6, 10])
+  ] };
+  C.workouts.fullC = { name: 'C · 全身、背闊、核心', phase: 2, exercises: [
+    lift('legPress', 'gobletSquat', 3), lift('assistPullup', 'dbRow', 3, [8, 12]),
+    lift('chestFly', 'dbBench', 2), lift('reverseFly', 'dbRevFly', 2, [12, 15]),
+    lift('dbCalf', 'dbCalf', 2, [12, 15]), lift('abMachine', 'crunch', 2, [12, 15]),
+    lift('plank', 'plank', 2, [25, 35])
+  ] };
+  C.rules.phase2MinGymSessions = 6;
+  C.rotation = ['fullA', 'fullB', 'fullC'];
+  C.phases[1].rotation = C.phases[2].rotation = C.rotation;
 })(window.CONFIG);
