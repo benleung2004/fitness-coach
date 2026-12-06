@@ -1512,9 +1512,10 @@ function bikeCard(a) {
 }
 function warmCard(a) {
   if (!a.warm) return '';
-  return `<div class="card ${a.warm.done ? '' : 'hero'}"><div class="row between"><h2>🔥 熱身 ${C.gymExtras.warmup.minutes} 分鐘</h2>${a.warm.done ? '<span class="chip ok">✓ 完成</span>' : ''}</div>
-    ${a.warm.done ? '' : `<div class="opts">${choicesFor(C.gymExtras.warmupChoices).map(([k, v]) => `<button class="opt ${a.warm.choice === k ? 'on' : ''}" data-act="warmPick" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>`}
-    <p class="small">${a.warm.choice ? esc(C.gymExtras.warmupChoices[a.warm.choice].text) + ' → 第一部機用好輕重量做 1 組 × 12 先。' : esc(C.gymExtras.warmup.text)}</p>${exLink(a.warm.choice === 'walk' ? 'treadmill' : 'bike', a.warm.choice === 'walk' ? '跑步機點用' : '單車點用')}
+  const home = a.type === 'home';
+  return `<div class="card ${a.warm.done ? '' : 'hero'}"><div class="row between"><h2>🔥 熱身 ${home ? 5 : C.gymExtras.warmup.minutes} 分鐘</h2>${a.warm.done ? '<span class="chip ok">✓ 完成</span>' : ''}</div>
+    ${home ? '<p class="small">屋企原地踏步、活動肩膊同髖關節，再用徒手或輕重量試第一個動作。</p>' : `${a.warm.done ? '' : `<div class="opts">${choicesFor(C.gymExtras.warmupChoices).map(([k, v]) => `<button class="opt ${a.warm.choice === k ? 'on' : ''}" data-act="warmPick" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>`}
+    <p class="small">${a.warm.choice ? esc(C.gymExtras.warmupChoices[a.warm.choice].text) + ' → 第一部機用好輕重量做 1 組 × 12 先。' : esc(C.gymExtras.warmup.text)}</p>${exLink(a.warm.choice === 'walk' ? 'treadmill' : 'bike', a.warm.choice === 'walk' ? '跑步機點用' : '單車點用')}`}
     ${a.warm.done ? '' : '<div class="grid2" style="margin-top:8px"><button class="btn" data-act="warmDone">✓ 熱身完成</button><button class="btn ghost" data-act="warmSkip">⏭ 跳過</button></div>'}</div>`;
 }
 function cardioCard(a) {
@@ -1714,8 +1715,13 @@ function aiContext() {
   const wk = S.workouts.filter(w => w.date >= from).map(w => `- ${w.date} ${workoutName(w)} ${w.minutes} 分鐘：` + (w.exercises || []).map(e => `${e.key}${e.place === 'home' ? '(屋企)' : ''} ${e.sets.filter(s => s.done).map(s => `${s.w ?? ''}${s.w != null ? 'kg' : ''}×${s.r ?? '?'}`).join('/')}`).join('；'));
   const acts = S.activities.filter(a => a.date >= from).map(a => `- ${a.date} ${a.kind} ${a.minutes} 分鐘（${a.intensity || ''}）`);
   const plan = planDays(d, 7).map(p => `- ${p.date}：${planText(p)}`);
-  const asked = (S.aiLog || []).slice(-6).map(a => `- ${a.date} 問：「${a.q}」→ ${a.used ? '用咗' : '冇用'}${a.plan ? '計劃「' + (a.plan.title || '') + '」' : '（冇計劃）'}`);
+  const week = weekStart(d);
+  const stats = weekStats(week);
+  const clock = new Date().toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false });
+  const asked = recentChat().map(a => `- ${a.date} 用戶：${a.q}`);
   return [base, '',
+    `香港時間 ${clock}，凌晨 4 點換訓練日。今週 ${week} 至 ${addDays(week, 6)}，已記錄 gym ${stats.gym} 次、屋企 ${stats.home} 次${noGym() ? '（屋企已計入 gym）' : ''}。最近七日同今週分開計。`,
+    `今日班表：${C.shifts[rosterShift(d)]?.name || '未知'}。用戶最新講嘅放假、地點、精神同時間優先。凌晨只係時間，唔可以推斷要返工。夜班水量可能同日計重疊，唔好相加。`,
     '## 今日', `- 日期 ${d}（星期${WD[pd(d).getDay()]}）`, ci ? `- 問答：班次 ${(C.shifts[ci.shift] || {}).name || ci.shift}、精神 ${ci.energy}、瞓 ${ci.sleepQ}、痛 ${PAIN[ci.pain] || ci.pain}、有 ${ci.time} 分鐘、想做 ${ci.pref}` : '- 今日未答問答',
     x.sleepH != null ? `- 尋晚瞓 ${x.sleepH} 小時` : '', x.sore && Object.keys(x.sore.r || {}).length ? `- 今日酸：${Object.keys(x.sore.r).map(k => SORE[k]).join('、')}` : '',
     '', '## 琴日同今日嘅紀錄（未記錄 = 冇輸入，唔係 0）', dayFacts(addDays(d, -1)), dayFacts(d),
@@ -1778,6 +1784,7 @@ function dayFacts(d) {
     `- 酸痛：${x.sore && Object.keys(x.sore.r || {}).length ? Object.keys(x.sore.r).map(k => SORE[k]).join('、') : NA}`].join('\n');
 }
 const AI_SYS = `你係用戶嘅健身教練，喺佢自己整嘅健身 App 入面回答。用繁體中文（香港口語），簡短、鼓勵，唔講「失敗」。
+引導模式係 App 功能。提供、修改、延長或重發力量訓練時，必須附完整 plan（type=gym，包括屋企），逐個動作填 key、place、sets、reps（兩個整數，固定次數就填相同數字），沿用仍適用嘅地點同器材。用戶要撳計劃卡先開始。禁止聲稱已啟動、逐句扮引導或聲稱已寫入紀錄。只記最新訊息新報告嘅事，歷史對話只供參考。
 一定要跟「原則」同「教練（Claude）建議」；唔可以建議力竭、大熱量赤字、跑步做帶氧或者游水；有痛就避開相關動作，痛持續叫佢睇醫生／物理治療師。
 如果用戶想今日點練（例如時間、地點、痛、精神），就出一個今日計劃：只用「動作清單」入面嘅 key，place 只可以係 "gym" 或 "home"，要揀嗰個地方「做得到」嘅動作；gym 嘅動作排先，屋企排後；時間要夾到佢講嘅分鐘數（熱身 5 分鐘、每組連休息複合約 2.5 分鐘、其他 2 分鐘）。
 重量建議參考「每個動作最近一次」同「最近 14 日 gym」，寫喺 note（例如「試 30kg」）；屋企啞鈴重量要按佢有嘅器材。
@@ -1791,7 +1798,7 @@ ${USER === 'me' ? '用戶講夜班期間飲嘅水，只記 log.nightWater={date:
 用戶最新講嘅嘢最重要：佢改咗計劃、時間或者想法（例如聽日唔去 gym），就跟佢重新諗，唔好照舊用「未來 7 日計劃」或者你之前講過嘅建議。reply 第一句直接答佢問嘅問題；今日對話講過嘅嘢（例如放工時間、伸展提醒、重量）唔好再重複。
 log 格式：{"meals":[{"date":"YYYY-MM-DD","slot":"breakfast|lunch|dinner|snack","note":"食咗咩"}],"activities":[{"date":"YYYY-MM-DD","kind":"walk|cycle|hike|run|badminton|recovery|other","minutes":20,"intensity":"light|moderate|vigorous","commute":false,"note":""}],"day":{"date":"YYYY-MM-DD","waterAddMl":900,"waterMl":當日總數（只係用戶講總數先用）,"sleepH":7,"steps":8000},"weight":63.5}（唔使嘅欄位唔好寫）
 只回覆一個 JSON 物件，唔好有其他字：{"reply":"俾用戶睇嘅解釋（2–5 句，追問就答短啲）","log":null 或者上面格式,"plan":null 或 {"type":"gym","title":"計劃名","warmup":true,"items":[{"key":"legPress","place":"gym","sets":2,"reps":[10,12],"note":"重量／提醒"}],"cardioMin":10} 或 {"type":"activity","title":"計劃名","kind":"walk","minutes":30,"note":"點做"}}`;
-function aiParse(t) {
+function aiParse(t, strict = false) {
   t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
   const o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
   const reply = String(o.reply || '').slice(0, 3000), log = o.log && typeof o.log === 'object' ? o.log : null;
@@ -1800,7 +1807,13 @@ function aiParse(t) {
     const m = Math.round(Number(o.plan.minutes) || 30);
     return { reply, log, plan: { type: 'activity', title: String(o.plan.title || ACT_KINDS[o.plan.kind]).slice(0, 60), kind: o.plan.kind, minutes: Math.min(240, Math.max(5, m)), note: String(o.plan.note || '').slice(0, 200) } };
   }
+  if (strict && o.plan && (!Array.isArray(o.plan.items) || !o.plan.items.length)) return { reply, log, plan: null, invalidPlan: true };
   if (o.plan && Array.isArray(o.plan.items)) {
+    if (strict && (o.plan.items.length > 10 || !o.plan.items.every(it =>
+      it && C.exercises[it.key] && ['home', 'gym'].includes(it.place) &&
+      Number.isInteger(it.sets) && it.sets >= 1 && it.sets <= 5 &&
+      Array.isArray(it.reps) && it.reps.length === 2 && it.reps.every(n => Number.isInteger(n) && n > 0 && n < 200) &&
+      it.reps[0] <= it.reps[1]))) return { reply, log, plan: null, invalidPlan: true };
     const items = o.plan.items.filter(it => it && C.exercises[it.key]).slice(0, 10).map(it => {
       const r = Array.isArray(it.reps) ? it.reps.map(Number).filter(n => n > 0 && n < 200).slice(0, 2) : [];
       return { key: it.key, place: it.place === 'home' ? 'home' : 'gym', sets: Math.min(5, Math.max(1, Math.round(Number(it.sets) || 2))),
@@ -1853,12 +1866,17 @@ function aiApplyLog(L) {
   }
   return done;
 }
-async function aiCall(user) {
+async function aiCall(user, { reasoning = true, guided = false } = {}) {
   const c = aiCfg(), P = aiProv(), model = (c.model || P.model).trim();
   const chat = Array.isArray(user);
   const body = { model, temperature: 0.4, max_tokens: 3000, response_format: { type: 'json_object' },
     messages: [{ role: 'system', content: AI_SYS }, ...(chat ? user : [{ role: 'user', content: user }])] };
-  if (chat && c.provider === 'deepseek' && model === 'deepseek-v4-pro') body.thinking = { type: 'disabled' };
+  if (c.provider === 'deepseek' && model === 'deepseek-v4-pro') {
+    body.thinking = { type: reasoning ? 'enabled' : 'disabled' };
+    if (reasoning) { body.reasoning_effort = 'low'; body.max_tokens = 8192; }
+  }
+  let repairing = false;
+  let originalLog = null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
   try {
@@ -1872,12 +1890,24 @@ async function aiCall(user) {
       const j = await r.json();
       const choice = j.choices?.[0];
       if (choice?.finish_reason === 'length') {
-        if (attempt === 0) { body.max_tokens = 6000; continue; }
+        if (attempt === 0) { body.max_tokens *= 2; continue; }
         throw new Error('AI 回覆超出長度上限');
       }
       const txt = choice?.message?.content?.trim();
       if (txt) {
-        const result = aiParse(txt);
+        const result = aiParse(txt, true);
+        const describesWorkout = /(?:深蹲|胸推|划船|肩推|硬拉|平板).{0,90}(?:組|×)|(?:每個|各做|每項|每個動作).{0,12}組|熱身[\s\S]*組|引導模式.{0,6}開始|第一個動作|(?:sets? of |sets? each)/i.test(result.reply);
+        const needsClarification = !result.plan && !describesWorkout && /[？?]|休息|暫停/.test(result.reply);
+        if (((guided && !needsClarification) || repairing || result.invalidPlan || describesWorkout) && result.plan?.type !== 'gym') {
+          if (attempt) throw new Error('未能產生完整引導卡。請重試，或者講返想做嘅地點同時間。');
+          repairing = true;
+          originalLog = result.log;
+          body.messages.push({ role: 'assistant', content: txt },
+            { role: 'user', content: '請將啱啱嗰份訓練完整補成可撳嘅 plan，type=gym，沿用最新地點、全部動作同組數，reps 要兩個整數。回覆 JSON，log 留空。' });
+          continue;
+        }
+        if (repairing) result.log = originalLog;
+        if (result.plan?.type === 'gym' && guided) result.reply = '撳下面「開始（引導模式）」就會入訓練畫面。';
         if (result.reply.trim()) return Object.assign(result, { model });
       }
     }
@@ -1888,15 +1918,38 @@ async function aiCall(user) {
     throw err;
   } finally { clearTimeout(timer); }
 }
-// 今日對話用真正一問一答傳俾 AI，用戶最新嗰句擺最後
-function aiAsk(q) {
-  const turns = (S.aiLog || []).filter(a => a.date === today() && a.reply).slice(-6);
+function recentChat() {
+  const since = addDays(today(), -3);
+  return (S.aiLog || []).filter(a => a.date >= since && a.date <= today() && a.reply &&
+    (!a.type || a.type === 'report') && a.q !== DAILY_Q).sort((a, b) => a.at - b.at).slice(-16);
+}
+function aiAsk(q, guided) {
   const msgs = [];
-  [...turns.map(a => a.q), q].forEach((u, i) => {
-    msgs.push({ role: 'user', content: (i ? '' : aiContext() + '\n\n## 用戶問（用 JSON 回覆）\n') + (u === DAILY_Q ? '請做每日小檢討' : u) });
-    if (i < turns.length) msgs.push({ role: 'assistant', content: JSON.stringify({ reply: turns[i].reply }) });
-  });
-  return aiCall(msgs);
+  for (const a of recentChat()) {
+    msgs.push({ role: 'user', content: `[${a.date}] ${a.q}` },
+      { role: 'assistant', content: JSON.stringify({ reply: a.reply, plan: a.plan || null, used: !!a.used }) });
+  }
+  msgs.push({ role: 'user', content: q });
+  msgs[0].content = aiContext() + '\n\n以下係按日期排列嘅對話，只處理最後一問，用 JSON 回覆。\n' + msgs[0].content;
+  const reasoning = guided || /gym|plan|workout|train|訓練|計劃|安排|點練|做咩|做多|加重|換動作|放假|夜班|通宵|凌晨|痛|引導/i.test(q);
+  return aiCall(msgs, { reasoning, guided });
+}
+// 只重開現有卡。涉及修改嘅要求交俾模型重新排。
+function showGuidedPlan() {
+  if (S.active) {
+    closeModal(); UI.tab = 'train';
+    if (!S.active.guided) actions.guidedOn();
+    else { render(); window.scrollTo(0, 0); }
+    return true;
+  }
+  const last = recentChat().filter(a => a.type !== 'report').at(-1);
+  if (!last || last.date !== today() || last.used || last.plan?.type !== 'gym') return false;
+  UI.aiQ = ''; UI.aiErr = ''; aiModal();
+  const button = Array.from(document.querySelectorAll('#aiChat [data-act="aiUse"]')).find(el => el.dataset.id === last.id);
+  if (!button) return false;
+  button.scrollIntoView({ block: 'center' });
+  button.focus({ preventScroll: true });
+  return true;
 }
 // 🌅 每日小檢討：過咗 4 點第一次開 App 自動做一次（有 AI key 先做）
 const DAILY_Q = '🌅 每日小檢討';
@@ -2914,9 +2967,13 @@ const actions = {
   async aiSend() {
     if (UI.aiBusy) return;
     const q = (($('#aiQ') || {}).value || '').trim(); if (!q) { toast('寫低你想點先'); return; }
+    const request = q.replace(/[\s，。！!？?]/g, '');
+    const guided = /^(?:唔該|請)?(?:幫我|我想|我要)?(?:再|重新)?(?:俾|畀|開|打開|開始|入|睇|顯示|發|用|繼續)?(?:返|多一次|多次|一次)?引導模式(?:我|呀|啦|唔該)*$/.test(request) ||
+      /^(?:show|start|resume)?guidedmode(?:again)?$/i.test(request);
+    if (guided && showGuidedPlan()) return;
     UI.aiQ = q; UI.aiBusy = true; UI.aiErr = ''; aiModal();
     try {
-      const r = await aiAsk(q);
+      const r = await aiAsk(q, guided);
       const e = { id: uid(), at: Date.now(), upd: Date.now(), date: today(), q, reply: r.reply, plan: r.plan, model: r.model, used: false };
       const logged = aiApplyLog(r.log); if (logged.length) e.logged = logged;
       (S.aiLog = S.aiLog || []).push(e); UI.aiQ = ''; save(); render();
