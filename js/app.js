@@ -253,14 +253,20 @@ async function fetchClaudePlan() {
     const a = JSON.parse(await r.text());
     if (!a || !a.at || !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '') || a.date < today()) return;
     const id0 = 'claude-' + a.at;
-    if ((S.aiLog || []).some(x => x.id.startsWith(id0)) || Object.keys(S.deleted || {}).some(k => k.startsWith(id0))) return;
+    if (Object.keys(S.deleted || {}).some(k => k.startsWith(id0 + '-'))) return;
     const plans = (Array.isArray(a.plans) ? a.plans : []).slice(0, 3);
+    let changed = false;
     (plans.length ? plans : [null]).forEach((pl, i) => {
       const p = aiParse(JSON.stringify({ reply: i ? '' : a.reply, plan: pl }));
       const id = id0 + '-' + i;
+      const saved = (S.aiLog || []).find(x => x.id === id);
+      const recovered = saved && a.replacesAt && p.plan?.type === 'gym' &&
+        p.plan.items.length > (saved.plan?.items?.length || 0);
+      if (saved && !recovered) return;
+      changed = true;
       const active = S.active;
       const previousId = Number.isSafeInteger(a.replacesAt) ? 'claude-' + a.replacesAt + '-' + i : null;
-      const resume = !!(previousId && active && active.ai === previousId && p.plan?.type === 'gym');
+      const resume = !!(previousId && active && (active.ai === previousId || recovered && active.ai === id) && p.plan?.type === 'gym');
       if (resume) {
         const current = active.items[UI.gi];
         // 插入新動作，保留原有組數紀錄、替換動作同其他手動加入嘅項目。
@@ -274,9 +280,10 @@ async function fetchClaudePlan() {
         if (UI.gi === -1) UI.gi = null;
         active.ai = id;
       }
-      (S.aiLog = S.aiLog || []).push({ id, at: a.at + i, upd: Date.now(), date: a.date, type: 'claude', q: CLAUDE_Q, reply: p.reply, plan: p.plan, model: 'claude', used: resume });
+      if (saved) Object.assign(saved, { reply: p.reply, plan: p.plan, upd: Date.now(), used: saved.used || resume });
+      else (S.aiLog = S.aiLog || []).push({ id, at: a.at + i, upd: Date.now(), date: a.date, type: 'claude', q: CLAUDE_Q, reply: p.reply, plan: p.plan, model: 'claude', used: resume });
     });
-    save(); render(); toast('📋 Claude 放咗計劃入 App');
+    if (changed) { save(); render(); toast('📋 Claude 放咗計劃入 App'); }
   } catch (e) {}
 }
 function claudeCard() {

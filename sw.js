@@ -1,5 +1,5 @@
 // 離線快取：網絡優先（Claude 改完 code 上載後，手機有網就會攞到新版）
-const CACHE_VERSION = 'fc-v60';
+const CACHE_VERSION = 'fc-v61';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/app.js', 'js/library.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'her/', 'her/index.html', 'her/manifest.webmanifest'].concat(
   // 動作示範相：預先下載，喺 gym 冇網都睇到
   ["img/ex/inclinePress-0.jpg", "img/ex/inclinePress-1.jpg", "img/ex/chestRow-0.jpg", "img/ex/chestRow-1.jpg", "img/ex/preacher-0.jpg", "img/ex/preacher-1.jpg", "img/ex/cableSide-0.jpg", "img/ex/cableSide-1.jpg", "img/ex/dbCalf-0.jpg", "img/ex/dbCalf-1.jpg"],
