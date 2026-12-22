@@ -21,6 +21,12 @@ window.LIBRARY = {
     dbCalf: { zh: '啞鈴提踭', en: 'Standing Dumbbell Calf Raise', group: 'legs', img: 'photo', muscles: '小腿',
       steps: ["雙腳平行站穩，先徒手試平衡。", "慢慢抬高腳踭，頂端停一秒。", "控制落地，拿啞鈴時記每手重量。"], mistakes: ['靠彈跳做次數。'] },
     // ---------- 腿同臀 ----------
+    hipAbduction: { zh: '外擴腿', en: 'Hip Abduction', group: 'legs', equipmentPhoto: 'hipAbd', muscles: '臀部外側',
+      steps: ['坐穩，將墊放喺膝頭外側，先用輕重量。', '慢慢打開雙腿，再控制住合返。'],
+      mistakes: ['借上身擺動。', '放得太快。'] },
+    hipAdduction: { zh: '夾腿', en: 'Hip Adduction', group: 'legs', equipmentPhoto: 'hipAbd', muscles: '大髀內側',
+      steps: ['坐穩，將墊放喺大髀內側，調到舒服嘅開腳幅度。', '慢慢夾埋雙腿，再控制住打開。'],
+      mistakes: ['起始幅度太大。', '夾埋時借力彈動。'] },
     legPress: { zh: '腿推機', en: 'Leg Press', group: 'legs', img: 'photo', muscles: '大腿前（股四頭肌）、臀部、大腿後',
       find: 'chocoZAP 太和：腳踩住踏板、將自己個身推上去嘅腿推機。',
       steps: ['坐好背貼實椅墊，雙腳與膊頭同寬踩喺踏板中間。', '推直雙腳，打開安全鎖（如果有）。', '慢慢屈膝落嚟，直至膝頭大約 90 度。', '用腳掌成個踩實發力推返上去，唔好完全鎖死膝頭。'],

@@ -4,7 +4,7 @@
 // 改完記得將 sw.js 入面嘅 CACHE_VERSION 加 1，手機先會攞到新版。
 // =============================================================
 window.CONFIG = {
-  version: '1.32.0',
+  version: '1.32.1',
 
   // ---------- 每週 / 每日目標 ----------
   targets: {
@@ -62,6 +62,10 @@ window.CONFIG = {
     legCurl:    { name: '腿彎舉機 Leg Curl', type: 'isolation', unit: 'kg', inc: 2.5, rest: '60–90 秒',
                   cue: '屁股貼實座位，用大腿後面發力屈膝，唔好甩。',
                   sub: '臀橋／瑞士球腿彎舉', avoid: [], painSub: {} },
+    hipAbduction: { name: '外擴腿 Hip Abduction', type: 'isolation', unit: 'kg', inc: 2.5, rest: '60–90 秒', reps: [12, 15],
+                    cue: '背貼椅墊，膝頭外側貼墊，慢慢打開再合返。', sub: '側臥抬腿', avoid: [], painSub: {} },
+    hipAdduction: { name: '夾腿 Hip Adduction', type: 'isolation', unit: 'kg', inc: 2.5, rest: '60–90 秒', reps: [12, 15],
+                    cue: '背貼椅墊，大髀內側貼墊，慢慢夾埋再打開。', sub: '側臥抬下側腿', avoid: [], painSub: {} },
     shoulderPress:{ name: '坐姿肩推 Shoulder Press', type: 'compound', unit: 'kg', inc: 2.5, rest: '90–120 秒',
                   cue: '背貼實椅背，推上去時唔好拗腰；落到耳仔高度左右。',
                   sub: '器械肩推／啞鈴肩推', avoid: ['shoulder'], painSub: { shoulder: null } },
@@ -306,7 +310,7 @@ window.CONFIG = {
   },
   // 每個動作要用咩器材：全部都要有；[a, b] = 其中一樣就得；冇寫 = 唔使器材
   exerciseEquip: {
-    legPress: ['legPress'], legExt: ['legExt'], legCurl: ['legCurl'], chestPress: ['chestPress'], chestFly: ['pecDeck'],
+    legPress: ['legPress'], legExt: ['legExt'], legCurl: ['legCurl'], hipAbduction: ['hipAbd'], hipAdduction: ['hipAbd'], chestPress: ['chestPress'], chestFly: ['pecDeck'],
     reverseFly: [['pecDeck', 'cable']], shoulderPress: ['shoulderPress'], latPulldown: [['pulldown', 'cable']], row: [['seatedRow', 'cable']],
     assistPullup: ['assistPullup'], backExt: ['backExt'], abMachine: ['abMachine'], pushdown: ['cable'], cableCurl: ['cable'], facePull: ['cable'],
     latRaise: ['dumbbells'], dbCurl: ['dumbbells'], ohTriceps: ['dumbbells'], dbRdl: ['dumbbells'], gobletSquat: [['dumbbells', 'kettlebell']],
@@ -342,11 +346,11 @@ window.CONFIG = {
   sore: {
     regions: {
       shoulders: '膊頭（前／側）', chest: '胸', biceps: '二頭肌', forearm: '前臂', abs: '腹', obliques: '側腹', quads: '大腿前',
-      traps: '上背（斜方肌）', rearDelt: '膊頭後', triceps: '三頭肌', lats: '背闊肌／中背', lowerBack: '下背', glutes: '臀', hamstrings: '大腿後', calves: '小腿'
+      traps: '上背（斜方肌）', rearDelt: '膊頭後', triceps: '三頭肌', lats: '背闊肌／中背', lowerBack: '下背', glutes: '臀', hamstrings: '大腿後', adductors: '大髀內側', calves: '小腿'
     },
     // 每個動作主要練到邊度（用嚟對比酸嘅位）
     map: {
-      legPress: ['quads', 'glutes', 'hamstrings'], legExt: ['quads'], legCurl: ['hamstrings'], dbRdl: ['hamstrings', 'glutes', 'lowerBack'], gluteBridge: ['glutes', 'hamstrings'],
+      legPress: ['quads', 'glutes', 'hamstrings'], legExt: ['quads'], legCurl: ['hamstrings'], hipAbduction: ['glutes'], hipAdduction: ['adductors'], dbRdl: ['hamstrings', 'glutes', 'lowerBack'], gluteBridge: ['glutes', 'hamstrings'],
       gobletSquat: ['quads', 'glutes'], bwSquat: ['quads', 'glutes'], splitSquat: ['quads', 'glutes'],
       row: ['lats', 'traps', 'rearDelt', 'biceps'], latPulldown: ['lats', 'biceps'], assistPullup: ['lats', 'biceps', 'traps'], dbRow: ['lats', 'traps', 'biceps'],
       backExt: ['lowerBack', 'glutes', 'hamstrings'], abMachine: ['abs'], plank: ['abs', 'obliques'], crunch: ['abs'], deadBug: ['abs', 'obliques'],

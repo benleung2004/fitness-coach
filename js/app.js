@@ -257,7 +257,24 @@ async function fetchClaudePlan() {
     const plans = (Array.isArray(a.plans) ? a.plans : []).slice(0, 3);
     (plans.length ? plans : [null]).forEach((pl, i) => {
       const p = aiParse(JSON.stringify({ reply: i ? '' : a.reply, plan: pl }));
-      (S.aiLog = S.aiLog || []).push({ id: id0 + '-' + i, at: a.at + i, upd: Date.now(), date: a.date, type: 'claude', q: CLAUDE_Q, reply: p.reply, plan: p.plan, model: 'claude', used: false });
+      const id = id0 + '-' + i;
+      const active = S.active;
+      const previousId = Number.isSafeInteger(a.replacesAt) ? 'claude-' + a.replacesAt + '-' + i : null;
+      const resume = !!(previousId && active && active.ai === previousId && p.plan?.type === 'gym');
+      if (resume) {
+        const current = active.items[UI.gi];
+        // 插入新動作，保留原有組數紀錄、替換動作同其他手動加入嘅項目。
+        const remaining = new Map(active.items.map(it => [it.slot, it]));
+        active.items = p.plan.items.map(it => {
+          const existing = remaining.get(it.key);
+          remaining.delete(it.key);
+          return existing ? { ...existing, note: it.note } : aiWorkoutItem(it);
+        }).concat([...remaining.values()]);
+        UI.gi = current ? active.items.findIndex(it => it.slot === current.slot) : null;
+        if (UI.gi === -1) UI.gi = null;
+        active.ai = id;
+      }
+      (S.aiLog = S.aiLog || []).push({ id, at: a.at + i, upd: Date.now(), date: a.date, type: 'claude', q: CLAUDE_Q, reply: p.reply, plan: p.plan, model: 'claude', used: resume });
     });
     save(); render(); toast('📋 Claude 放咗計劃入 App');
   } catch (e) {}
@@ -2069,13 +2086,15 @@ function aiModal() {
     <div class="row" style="flex-wrap:nowrap;gap:6px;align-items:flex-end"><textarea ${UI.aiBusy ? 'readonly' : ''} id="aiQ" rows="2" style="margin:0;flex:1" placeholder="問 AI…">${esc(UI.aiQ || '')}</textarea><button class="btn" data-act="aiSend" id="aiSendBtn" style="width:auto" ${UI.aiBusy ? 'disabled' : ''}>${UI.aiBusy ? '諗緊…' : UI.aiErr ? '重試' : '送出'}</button></div>`);
   const box = $('#modalBox'); if (box) box.scrollTop = box.scrollHeight;
 }
+function aiWorkoutItem(it) {
+  const prog = progression(it.key, it.reps), w = dbCap(it.key, it.place === 'home' ? homeGym() : curGym(), prog.w);
+  return { slot: it.key, key: it.key, subFrom: null, gymFrom: null, place: splitOn() || it.place === 'home' ? it.place : undefined,
+    altUsed: false, reps: it.reps, slotReps: it.reps, note: it.note || '',
+    sets: Array.from({ length: it.sets }, () => ({ w: w ?? '', r: '', rpe: '', done: false })) };
+}
 function startAiPlan(e) {
   let t = e.plan.items.every(it => it.place === 'home') ? 'home' : nextTemplate(), pain = (day().checkin || {}).pain || 'none';
-  const items = e.plan.items.map(it => {
-    const prog = progression(it.key, it.reps), w = dbCap(it.key, it.place === 'home' ? homeGym() : curGym(), prog.w);
-    return { slot: it.key, key: it.key, subFrom: null, gymFrom: null, place: splitOn() || it.place === 'home' ? it.place : undefined, altUsed: false, reps: it.reps, slotReps: it.reps, note: it.note || '',
-      sets: Array.from({ length: it.sets }, () => ({ w: w ?? '', r: '', rpe: '', done: false })) };
-  });
+  const items = e.plan.items.map(aiWorkoutItem);
   const template = C.rotation ? matchTemplate(items.map(it => it.key), nextTemplate()) : undefined;
   if (template && t !== 'home') t = template;
   const cardio = e.plan.cardioMin ? Object.assign({ done: false }, gymCardio('normal'), { minutes: e.plan.cardioMin }) : null;
@@ -2568,6 +2587,7 @@ const SVG_POSES = {
 function animHtml(key, cls = '') {
   const it = L.items[key];
   if (!it) return '';
+  if (it.equipmentPhoto) return `<div class="anim ${cls}"><img src="img/eq/${it.equipmentPhoto}.jpg" alt="${esc(it.zh)}器械參考圖" loading="lazy"></div>`;
   if (it.img === 'photo') return `<div class="anim ${cls}"><img src="img/ex/${it.imgKey || key}-0.jpg" alt="${esc(it.zh)} 開始姿勢" loading="lazy"><img class="b" src="img/ex/${it.imgKey || key}-1.jpg" alt="${esc(it.zh)} 完成姿勢" loading="lazy"></div>`;
   const p = SVG_POSES[key];
   if (!p) return '';
@@ -2589,7 +2609,7 @@ function exModal(key) {
   const used = usedIn(key);
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${it.en} 教學`);
   modal(`${animHtml(key, 'lg')}
-    <p class="small muted" style="margin:6px 0 0">${it.img !== 'photo' ? '簡單線條示範' : it.swap ? '相片會自動喺左右兩邊之間切換' : '相片會自動喺「開始」同「完成」姿勢之間切換'}</p>
+    <p class="small muted" style="margin:6px 0 0">${it.equipmentPhoto ? '器械參考圖' : it.img !== 'photo' ? '簡單線條示範' : it.swap ? '相片會自動喺左右兩邊之間切換' : '相片會自動喺「開始」同「完成」姿勢之間切換'}</p>
     <h2 style="margin:10px 0 0">${esc(it.zh)}</h2>
     <div class="muted">${esc(it.en)}</div>
     <p class="small"><b>練邊度：</b>${esc(it.muscles)}</p>
